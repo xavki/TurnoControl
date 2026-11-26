@@ -3,6 +3,8 @@
 Estado: **diseño, sin implementar**. Fecha: 2026-11-22.
 Rama verificada: `feature/0.2.0-redesign`, HEAD `c737983`, árbol limpio.
 
+> **Sustituido para la 0.4.0 por [`ARQUITECTURA_0.4.0.md`](ARQUITECTURA_0.4.0.md) (2026-11-26).** Se conserva como historial. En particular, **D-A1 quedó decidida como está implementada**: al cerrar sesión se vuelve a la base de invitado, no a la misma base «sin sesión». Tampoco siguen vigentes supabase-kt (D-A6), Google en la primera versión con cuentas ni la Edge Function del §9.
+
 Alcance:
 - No se ha modificado código, Gradle, el manifiesto ni los esquemas.
 - No se ha creado ningún proyecto externo ni se ha hecho ninguna petición de red de autenticación.
