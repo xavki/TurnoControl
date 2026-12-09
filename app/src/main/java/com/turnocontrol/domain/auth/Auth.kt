@@ -60,6 +60,11 @@ sealed interface SignInRequest {
     class Google(val idToken: String, val rawNonce: String) : SignInRequest { override fun toString() = "Google(***)" }
     /** The password is cleared by [AuthManager] after the attempt. */
     class Email(val email: String, val password: CharArray) : SignInRequest { override fun toString() = "Email(***)" }
+    /**
+     * The one-time code e-mailed by [AuthProvider.requestCode] (first password or forgotten password, 0.4.0 §4.2).
+     * The session it opens is used right away to choose a password ([AuthManager.changePassword]).
+     */
+    class EmailCode(val email: String, val code: String) : SignInRequest { override fun toString() = "EmailCode(***)" }
 }
 
 sealed interface AuthError {
@@ -70,6 +75,12 @@ sealed interface AuthError {
     data object Revoked : AuthError
     /** The operation is not valid in the current state (e.g. signing in while already signed in). */
     data object InvalidState : AuthError
+    /** Too many attempts from this device or for this account: wait before retrying. */
+    data object RateLimited : AuthError
+    /** Changing the password of a session older than 24 h needs the e-mailed reauthentication code. */
+    data object ReauthenticationNeeded : AuthError
+    /** The server refused the new password (too short or too weak). */
+    data object WeakPassword : AuthError
     data class Unknown(val code: String) : AuthError
 }
 
@@ -94,13 +105,26 @@ sealed interface RefreshResult {
     data object Unreachable : RefreshResult
 }
 
-/** Boundary to the real (later) or fake (tests) identity service. */
+/** Outcome of an account operation that does not change who is signed in. */
+sealed interface AccountActionResult {
+    data object Done : AccountActionResult
+    data class Failed(val error: AuthError) : AccountActionResult
+}
+
+/** Boundary to the real (GoTrue, data/remote) or fake (tests) identity service. */
 interface AuthProvider {
     suspend fun signIn(request: SignInRequest): AuthResult
     /** Exchanges [session]'s refresh token. Must not throw for network problems: they are [RefreshResult.Unreachable]. */
     suspend fun refresh(session: AuthSession): RefreshResult
     /** Best effort and offline-safe: signing out locally never depends on the network. */
     suspend fun signOut(session: AuthSession)
+    /** E-mails a one-time code. The answer never reveals whether the account exists. */
+    suspend fun requestCode(email: String): AccountActionResult = AccountActionResult.Failed(AuthError.Unknown("not_supported"))
+    /** [nonce] is the reauthentication code, needed only for sessions older than 24 h. Never keeps [password]. */
+    suspend fun updatePassword(accessToken: String, password: CharArray, nonce: String?): AccountActionResult =
+        AccountActionResult.Failed(AuthError.Unknown("not_supported"))
+    /** E-mails the code that [updatePassword] needs as nonce. */
+    suspend fun requestReauthentication(accessToken: String): AccountActionResult = AccountActionResult.Failed(AuthError.Unknown("not_supported"))
 }
 
 /** Where sessions are kept between launches (encrypted; see data/auth). Never consulted for authorization. */
@@ -142,7 +166,10 @@ class AuthManager(
     /** Settled state: a failure reports its error once and then leaves the app in its fallback state. */
     private val settled: AuthState get() = (state as? AuthState.Failed)?.fallback ?: state
 
-    private fun method(request: SignInRequest) = when (request) { is SignInRequest.Google -> AuthMethod.GOOGLE; is SignInRequest.Email -> AuthMethod.EMAIL }
+    private fun method(request: SignInRequest) = when (request) {
+        is SignInRequest.Google -> AuthMethod.GOOGLE
+        is SignInRequest.Email, is SignInRequest.EmailCode -> AuthMethod.EMAIL
+    }
 
     private suspend fun attempt(request: SignInRequest): AuthResult = try { provider.signIn(request) } finally {
         if (request is SignInRequest.Email) request.password.fill('\u0000')
@@ -267,6 +294,32 @@ class AuthManager(
             state is AuthState.SessionExpired -> throw SyncUnauthorizedException()
             else -> throw SyncTransportException("Sin conexión con el servidor.")
         }
+    }
+
+    /** Asks for the one-time code. Allowed in any state; it changes nothing locally. */
+    suspend fun requestCode(email: String): AccountActionResult = provider.requestCode(email.trim())
+
+    /**
+     * Sets the signed-in account's password (right after [SignInRequest.EmailCode], or from Ajustes with the
+     * reauthentication [nonce]). [password] is cleared afterwards, whatever the outcome.
+     */
+    suspend fun changePassword(password: CharArray, nonce: String? = null): AccountActionResult = try {
+        withToken { provider.updatePassword(it, password, nonce) }
+    } finally { password.fill('\u0000') }
+
+    suspend fun requestReauthentication(): AccountActionResult = withToken { provider.requestReauthentication(it) }
+
+    /**
+     * Runs [block] with a usable access token of the signed-in account (refreshed first if needed). Signed out or
+     * expired: [AuthError.InvalidState] / [AuthError.Expired]; server unreachable: [AuthError.Network].
+     */
+    suspend fun withToken(block: suspend (accessToken: String) -> AccountActionResult): AccountActionResult {
+        val account = (settled as? AuthState.Authenticated)?.session?.identity?.accountId
+            ?: return AccountActionResult.Failed(if (settled is AuthState.SessionExpired) AuthError.Expired else AuthError.InvalidState)
+        val token = try { currentToken(account) } catch (e: SyncUnauthorizedException) {
+            return AccountActionResult.Failed(AuthError.Expired)
+        } catch (e: SyncTransportException) { return AccountActionResult.Failed(AuthError.Network) }
+        return block(token)
     }
 
     private suspend fun expireAfterRepeatedRejection(account: AccountId) = lock.withLock {

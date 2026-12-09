@@ -6,6 +6,7 @@ plugins {
     alias(libs.plugins.compose)
     alias(libs.plugins.kapt)
     alias(libs.plugins.hilt)
+    alias(libs.plugins.serialization)
 }
 android {
     namespace = "com.turnocontrol"
@@ -19,7 +20,15 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         javaCompileOptions { annotationProcessorOptions { arguments["room.schemaLocation"] = "$projectDir/schemas" } }
     }
-    buildFeatures { compose = true }
+    buildFeatures { compose = true; buildConfig = true }
+    // 0.4.0 backend (docs/ARQUITECTURA_0.4.0.md §6.4). The anon key is public by design. Debug and verification read them
+    // from -Pturnocontrol.backendUrl / -Pturnocontrol.anonKey (the local Docker stack); empty means "no backend" and
+    // the app keeps its offline provider. Release has NO URL until the domain exists (decision D4-9): it is forced
+    // empty below. Neither value grants network access: INTERNET stays removed from the manifest (decision D4-2).
+    val backendUrl = (project.findProperty("turnocontrol.backendUrl") as String?).orEmpty()
+    val anonKey = (project.findProperty("turnocontrol.anonKey") as String?).orEmpty()
+    defaultConfig.buildConfigField("String", "BACKEND_URL", "\"$backendUrl\"")
+    defaultConfig.buildConfigField("String", "BACKEND_ANON_KEY", "\"$anonKey\"")
     // Phase 4B.5 network-experiment build types (docs/QA_DISPOSITIVO_0.3.0.md §7.1) exist ONLY when this property is
     // passed, e.g. `-Pturnocontrol.netExperiment=networkBaselineVerification`. Without it, `./gradlew assemble` and
     // `./gradlew test` never see them: no INTERNET-enabled APK is ever part of a default build, and
@@ -42,6 +51,8 @@ android {
     buildTypes {
         getByName("release") {
             isDebuggable = false
+            buildConfigField("String", "BACKEND_URL", "\"\"")
+            buildConfigField("String", "BACKEND_ANON_KEY", "\"\"")
             if (releaseSigning != null) signingConfig = signingConfigs.getByName("release")
         }
         create("verification") {
@@ -82,7 +93,12 @@ android {
     }
     testOptions {
         unitTests.isIncludeAndroidResources = true
-        unitTests.all { it.systemProperty("robolectric.dependency.repo.url", "https://repo.maven.apache.org/maven2") }
+        unitTests.all { test ->
+            test.systemProperty("robolectric.dependency.repo.url", "https://repo.maven.apache.org/maven2")
+            // Backend integration tests (data/remote/BackendIntegrationTest) run only when the local Docker stack is
+            // passed in, e.g. by backend/deploy/oracle/tests/app-client-it.sh: -Pturnocontrol.it.base=... and friends.
+            project.properties.filterKeys { it.startsWith("turnocontrol.it.") }.forEach { (k, v) -> test.systemProperty(k, v.toString()) }
+        }
     }
 }
 kapt { correctErrorTypes = true }
@@ -100,11 +116,14 @@ dependencies {
     implementation(libs.room.ktx)
     kapt(libs.room.compiler)
     implementation(libs.hilt.android)
+    implementation(libs.okhttp)
+    implementation(libs.serialization.json)
     kapt(libs.hilt.compiler)
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.14.1")
     testImplementation("androidx.test:core:1.6.1")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2")
+    testImplementation(libs.okhttp.mockwebserver)
     // Compose UI tests on the JVM (Robolectric); test-only, no network capability.
     testImplementation(platform("androidx.compose:compose-bom:2025.04.01"))
     testImplementation("androidx.compose.ui:ui-test-junit4")

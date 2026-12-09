@@ -58,6 +58,26 @@
 		}
 	}
 
+	# Account enumeration (0.4.0 §4.2, verified in the local stack): GoTrue answers /recover with 429 to a second request
+	# within 60 s and with 500 when the e-mail cannot be sent, but ONLY when the account exists. Every answer is therefore
+	# replaced by the same `200 {}`. The app waits 60 s before offering "Reenviar código"; operators see failures in the
+	# GoTrue log, never the client.
+	@recover {
+		method POST
+		path /auth/v1/recover
+		header apikey {$TURNO_ANON_KEY}
+	}
+	handle @recover {
+		uri strip_prefix /auth/v1
+		reverse_proxy turnocontrol-auth:9999 {
+			header_up X-Turno-Client-Ip {client_ip}
+			handle_response {
+				header Content-Type application/json
+				respond `{}` 200
+			}
+		}
+	}
+
 	@auth {
 		path /auth/v1/signup /auth/v1/token /auth/v1/recover /auth/v1/resend /auth/v1/user /auth/v1/logout /auth/v1/settings /auth/v1/health /auth/v1/reauthenticate
 		header apikey {$TURNO_ANON_KEY}
@@ -81,6 +101,23 @@
 		}
 	}
 
+	handle {
+		respond 404
+	}
+}
+
+# E-mail templates for GoTrue (0.4.0, docs/ARQUITECTURA_0.4.0.md §4.2): GoTrue downloads them by URL. Port 8001 is NOT
+# published by compose; only containers on the stack's networks reach it. Static, public content: codes are filled in
+# by GoTrue, never stored here. Nothing else is served.
+:8001 {
+	@templates {
+		method GET HEAD
+		path /recovery.html /reauthentication.html
+	}
+	handle @templates {
+		root * /srv/mail-templates
+		file_server
+	}
 	handle {
 		respond 404
 	}

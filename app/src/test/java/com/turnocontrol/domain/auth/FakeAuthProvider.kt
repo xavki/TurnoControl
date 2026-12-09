@@ -19,9 +19,11 @@ class FakeAuthProvider(private val clock: () -> Instant) : AuthProvider {
         val ACCOUNT_B = AccountId.parse("00000000-0000-4000-8000-00000000000b")!!
         /** Access-token lifetime, as on the server (15 min). */
         const val SESSION_SECONDS = 900L
+        /** GoTrue asks for the reauthentication nonce when the session is older than 24 h. */
+        const val REAUTH_AFTER_SECONDS = 24 * 3600L
         fun digest(chars: CharArray) = MessageDigest.getInstance("SHA-256").digest(String(chars).toByteArray()).joinToString("") { "%02x".format(it) }
     }
-    private data class Account(val id: AccountId, val email: String, val passwordDigest: String, val googleToken: String)
+    private data class Account(val id: AccountId, val email: String, var passwordDigest: String, val googleToken: String)
     private val accounts = listOf(
         Account(ACCOUNT_A, "ana@example.invalid", digest("clave-sintetica-a".toCharArray()), "google-token-a"),
         Account(ACCOUNT_B, "bea@example.invalid", digest("clave-sintetica-b".toCharArray()), "google-token-b"),
@@ -40,6 +42,13 @@ class FakeAuthProvider(private val clock: () -> Instant) : AuthProvider {
     val refreshTokensPresented = mutableListOf<String>()
     /** Every request seen, as its toString(): lets tests prove secrets never appear in text form. */
     val seen = mutableListOf<String>()
+    /** E-mails that asked for a code (existing or not: the answer is the same). */
+    val codesRequested = mutableListOf<String>()
+    /** The code e-mailed to every account; a session older than [REAUTH_AFTER_SECONDS] needs [NONCE] to change the password. */
+    var code = "123456"
+    val nonceCode = "654321"
+    var reauthenticationsRequested = 0
+    private val sessionStart = mutableMapOf<String, Instant>()
 
     private fun issue(identity: Identity, sessionId: String): AuthSession {
         val n = ++issued
@@ -52,10 +61,12 @@ class FakeAuthProvider(private val clock: () -> Instant) : AuthProvider {
         val account = when (request) {
             is SignInRequest.Email -> accounts.firstOrNull { it.email == request.email && it.passwordDigest == digest(request.password) }
             is SignInRequest.Google -> if (request.rawNonce.isBlank()) null else accounts.firstOrNull { it.googleToken == request.idToken }
+            is SignInRequest.EmailCode -> accounts.firstOrNull { it.email == request.email && request.code == code && request.email in codesRequested }
         } ?: return AuthResult.Failure(if (request is SignInRequest.Google && request.idToken == "cancelled") AuthError.Cancelled else AuthError.InvalidCredentials)
         val method = if (request is SignInRequest.Google) AuthMethod.GOOGLE else AuthMethod.EMAIL
         val identity = Identity(account.id, method, account.email.first() + "***@example.invalid")
         val id = "fake-session-id-${sessions.size + 1}"
+        sessionStart[id] = clock()
         val first = issue(identity, id)
         sessions += ServerSession(identity, id, mutableListOf(first))
         return AuthResult.Success(first)
@@ -81,6 +92,31 @@ class FakeAuthProvider(private val clock: () -> Instant) : AuthProvider {
     override suspend fun signOut(session: AuthSession) {
         signedOut += session.identity.accountId
         serverSession(session)?.ended = ExpiryReason.REVOKED
+    }
+
+    override suspend fun requestCode(email: String): AccountActionResult {
+        if (offline) return AccountActionResult.Failed(AuthError.Network)
+        codesRequested += email
+        return AccountActionResult.Done
+    }
+
+    private fun sessionFor(accessToken: String) = sessions.firstOrNull { s -> s.ended == null && s.chain.last().tokens.accessToken == accessToken }
+
+    override suspend fun updatePassword(accessToken: String, password: CharArray, nonce: String?): AccountActionResult {
+        if (offline) return AccountActionResult.Failed(AuthError.Network)
+        val server = sessionFor(accessToken) ?: return AccountActionResult.Failed(AuthError.Expired)
+        if (password.size < 10) return AccountActionResult.Failed(AuthError.WeakPassword)
+        val old = clock().isAfter(sessionStart.getValue(server.id).plusSeconds(REAUTH_AFTER_SECONDS))
+        if (old && nonce != nonceCode) return AccountActionResult.Failed(AuthError.ReauthenticationNeeded)
+        accounts.first { it.id == server.identity.accountId }.passwordDigest = digest(password)
+        return AccountActionResult.Done
+    }
+
+    override suspend fun requestReauthentication(accessToken: String): AccountActionResult {
+        if (offline) return AccountActionResult.Failed(AuthError.Network)
+        sessionFor(accessToken) ?: return AccountActionResult.Failed(AuthError.Expired)
+        reauthenticationsRequested++
+        return AccountActionResult.Done
     }
 
     private fun serverSession(session: AuthSession) = sessions.firstOrNull { s -> s.chain.any { it.tokens == session.tokens } }

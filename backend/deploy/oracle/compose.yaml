@@ -135,7 +135,14 @@ services:
       GOTRUE_EXTERNAL_EMAIL_ENABLED: "true"
       GOTRUE_MAILER_AUTOCONFIRM: ${TURNO_MAILER_AUTOCONFIRM:-false}
       GOTRUE_MAILER_SECURE_EMAIL_CHANGE_ENABLED: "true"
-      GOTRUE_MAILER_OTP_EXP: ${TURNO_MAILER_OTP_EXP:-3600}
+      # 15-minute codes (0.4.0 §4.2). Applies to every GoTrue e-mail; accepted.
+      GOTRUE_MAILER_OTP_EXP: ${TURNO_MAILER_OTP_EXP:-900}
+      # Closed sign-up without App Links: recovery and reauthentication carry a CODE the user types in the app, never a
+      # link. Served by the gateway on its unpublished internal port 8001 (gateway/mail-templates).
+      GOTRUE_MAILER_TEMPLATES_RECOVERY: http://turnocontrol-gateway:8001/recovery.html
+      GOTRUE_MAILER_TEMPLATES_REAUTHENTICATION: http://turnocontrol-gateway:8001/reauthentication.html
+      GOTRUE_MAILER_SUBJECTS_RECOVERY: "Tu código de TurnoControl"
+      GOTRUE_MAILER_SUBJECTS_REAUTHENTICATION: "Confirma la operación en TurnoControl"
       GOTRUE_MAILER_URLPATHS_INVITE: /auth/v1/verify
       GOTRUE_MAILER_URLPATHS_CONFIRMATION: /auth/v1/verify
       GOTRUE_MAILER_URLPATHS_RECOVERY: /auth/v1/verify
@@ -152,7 +159,8 @@ services:
       # gateway ALWAYS overwrites, so clients cannot spoof it.
       GOTRUE_RATE_LIMIT_HEADER: X-Turno-Client-Ip
       GOTRUE_RATE_LIMIT_EMAIL_SENT: ${TURNO_RATE_LIMIT_EMAIL_SENT:-10}
-      GOTRUE_RATE_LIMIT_VERIFY: "30"
+      # 10 code attempts per IP every 5 min (0.4.0 §4.2; GoTrue default 30).
+      GOTRUE_RATE_LIMIT_VERIFY: "10"
       GOTRUE_RATE_LIMIT_TOKEN_REFRESH: "150"
       GOTRUE_RATE_LIMIT_OTP: "10"
 
@@ -232,6 +240,7 @@ services:
       - "127.0.0.1:${TURNO_GATEWAY_PORT:-18080}:8000"
     volumes:
       - ./gateway/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./gateway/mail-templates:/srv/mail-templates:ro
       - turnocontrol_gateway_data:/data
       - turnocontrol_gateway_config:/config
     environment:

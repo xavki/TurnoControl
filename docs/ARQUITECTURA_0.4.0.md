@@ -14,7 +14,7 @@ Marcas: **[V]** verificado en el código o en las pruebas; **[NV]** pendiente de
   - pantallas de cuenta, primera vinculación y conflictos (estas dos sin navegación);
   - backend: RLS forzado, RPC `sync_push`, `sync_pull` y `delete_my_account`, retención y gateway que deniega todo por defecto.
 - Tests: 384 JVM en verde; lint sin errores.
-- No existe: cliente HTTP, proveedor de inicio de sesión, permiso de Internet, sincronización periódica, borrado de cuenta en la app.
+- No existía (al empezar la 0.4.0): cliente HTTP, proveedor de inicio de sesión, permiso de Internet, sincronización periódica, borrado de cuenta en la app. El avance está en §17.
 - El servidor no está desplegado con las migraciones de la 0.3.0. No hay dominio, HTTPS público ni SMTP.
 
 ## 2. Decisiones del propietario (2026-11-26)
@@ -53,7 +53,7 @@ Marcas: **[V]** verificado en el código o en las pruebas; **[NV]** pendiente de
 
 `/signup` sigue enrutado, pero GoTrue lo rechaza con `TURNO_DISABLE_SIGNUP=true`. La app no lo llama.
 
-### 4.2 Alta cerrada y primera contraseña [P]
+### 4.2 Alta cerrada y primera contraseña [V]
 Sin dominio no hay enlaces que abran la app (App Links). Por eso todo el flujo usa **códigos de un solo uso por correo**, que se escriben en la app:
 1. El propietario crea la cuenta en el servidor con un script de operador (fuera del gateway, con un `service_role` de corta duración, como ya hace `SECURITY.md` §5), confirmada y **sin contraseña conocida**.
 2. El usuario, en la app, pulsa «¿Primera vez o has olvidado la contraseña?» y escribe su correo.
@@ -64,7 +64,7 @@ Sin dominio no hay enlaces que abran la app (App Links). Por eso todo el flujo u
 - **(a, preferido)** recuperación: `POST /recover` y `POST /verify` con `type=recovery`, `email` y `token`. Las dos rutas ya están en el gateway.
 - **(b)** código de inicio de sesión: `POST /otp` con `create_user=false` (el equivalente de `signInWithOtp` con `shouldCreateUser=false`) y `POST /verify` con `type=email`. **`/otp` no está enrutado hoy en el gateway**: habría que añadirlo, solo con `apikey`.
 
-**Verificación previa, obligatoria antes de construir encima (primer paso de la fase 3)** **[NV]**, en la pila local con GoTrue v2.198 y SMTP falso:
+**Verificación previa, obligatoria antes de construir encima (primer paso de la fase 3)** **[V, resultado abajo]**, en la pila local con GoTrue v2.198 y SMTP falso:
 1. el flujo elegido funciona con el alta cerrada y **no crea cuentas**;
 2. **la respuesta es idéntica exista o no el correo**: mismo código de estado, mismo cuerpo y sin diferencias de tiempo apreciables (se mide);
 3. el código caduca a los **15 minutos** (`GOTRUE_MAILER_OTP_EXP=900`; hoy es 3600 s y afecta también a los demás correos de GoTrue, lo que se acepta);
@@ -73,6 +73,16 @@ Sin dominio no hay enlaces que abran la app (App Links). Por eso todo el flujo u
    - si GoTrue exige además el `nonce` de reautenticación, la app llama a `GET /reauthenticate`, el usuario recibe un segundo código y `PUT /user` lo envía como `nonce`. Se documenta el resultado y la pantalla lo explica («Te hemos enviado otro código para confirmar el cambio»);
    - no se desactiva la reautenticación para el resto de casos.
 5. Si ninguno de los dos flujos funciona: contraseña temporal entregada por el propietario y cambio obligatorio al entrar.
+
+**Resultado de la verificación (2026-12-09)** — `backend/deploy/oracle/tests/code-flow-test.sh`, 22/22 en la pila local (GoTrue v2.198, Mailpit, `TURNO_DISABLE_SIGNUP=true`):
+- **Flujo elegido: (a) recuperación.** `/otp` no se añade al gateway. Las cuentas las crea `scripts/create-account.sh` (operador, `service_role` de 5 min, contraseña aleatoria descartada).
+- **Código, no enlace:** la plantilla por defecto de GoTrue solo trae el enlace. Se añaden `gateway/mail-templates/recovery.html` y `reauthentication.html` con `{{ .Token }}`, que GoTrue descarga del gateway por su puerto interno 8001 (no publicado).
+- **No crea cuentas:** `/signup` da `422 signup_disabled` y `/recover` con correos inexistentes no añade filas a `auth.users`.
+- **Misma respuesta, exista o no:** GoTrue **sí** revelaba la existencia: un segundo `/recover` antes de 60 s daba `429` solo si la cuenta existía, y un fallo de SMTP daba `500` solo si existía. **Corregido en el gateway:** `/recover` responde siempre `200 {}`. El test compara estado, cabeceras y cuerpo.
+- **Tiempo: diferencia medible, pendiente [fase 7].** GoTrue envía el correo dentro de la petición: mediana de 40–50 ms con cuenta frente a 12–16 ms sin ella (con Mailpit local; con un SMTP real será mayor). El gateway no puede igualarlo. Lo limita el tope por IP de GoTrue en `/recover` (`GOTRUE_RATE_LIMIT_OTP`, observado) y el límite del gateway o del proxy de la fase 7. Opciones para la fase 7, a decidir con el proveedor de correo: el *send email hook* de GoTrue hacia una cola que responde al instante, o un retardo mínimo constante en el proxy. Hasta entonces se acepta como riesgo residual (alta cerrada: solo revela que un correo tiene cuenta).
+- **Caducidad:** el código vale 14 min y a los 16 da `403 otp_expired` (`GOTRUE_MAILER_OTP_EXP=900`, ya en `compose.yaml`).
+- **Contraseña justo después de verificar:** la sesión recién creada basta para `PUT /user`, **sin nonce**. GoTrue exige el nonce cuando la sesión tiene más de 24 h: entonces `400 reauthentication_needed`, `GET /reauthenticate` envía un código y `PUT /user` con `nonce` funciona. La app usa el nonce para cambiar la contraseña desde Ajustes, no en el primer acceso.
+- **Intentos de `/verify`:** GoTrue v2.198 aplica una **ráfaga fija de 30** por IP y después la recarga configurada (`GOTRUE_RATE_LIMIT_VERIFY=10` cada 5 min). Con 6 cifras y 15 min de validez son unos 60 intentos por IP y código. El límite propio del gateway sigue en la fase 7.
 
 **Límites:**
 - **Intentos de `/verify`:** hoy GoTrue limita a 30 por IP cada 5 min (`GOTRUE_RATE_LIMIT_VERIFY`) **[V]**. Se baja a 10. Además, límite por IP en el gateway para `/auth/v1/verify`, `/recover` y `/otp`: Caddy no lo trae de serie, así que hace falta el módulo `caddy-ratelimit` (imagen propia del gateway) o aplicarlo en el proxy de entrada **[P, decisión en la fase 7]**.
@@ -117,8 +127,10 @@ En el servidor: `GOTRUE_SESSIONS_INACTIVITY_TIMEOUT=2160h` (`TURNO_SESSIONS_INAC
 `SyncTransport.push` y `pull` pasan a ser `suspend`, cancelables y con timeout (corrige M1). `AuthManager.bind` comprueba la validez y renueva si hace falta antes de cada llamada.
 
 ## 6. Cliente HTTP
-### 6.1 Dependencias [P]
-`com.squareup.okhttp3:okhttp` y `org.jetbrains.kotlinx:kotlinx-serialization-json` (más su plugin de Gradle), con versiones fijadas y verificadas en Maven Central antes de añadirlas **[NV]**. `mockwebserver` solo en tests. Nada más.
+### 6.1 Dependencias [V]
+`com.squareup.okhttp3:okhttp` y `org.jetbrains.kotlinx:kotlinx-serialization-json` (más su plugin de Gradle), con versiones fijadas y verificadas en Maven Central antes de añadirlas. `mockwebserver` solo en tests. Nada más.
+- **Versiones (comprobadas en Maven Central el 2026-12-09):** OkHttp **4.12.0** y mockwebserver 4.12.0; kotlinx-serialization-json **1.8.1**; plugin `org.jetbrains.kotlin.plugin.serialization` 2.1.20. OkHttp 5.x (5.5.1) exige `kotlin-stdlib` 2.2.21 y el proyecto compila con Kotlin 2.1.20; la 1.8.1 es la de serialization compilada con 2.1.20. Subir de versión va junto con subir Kotlin.
+- **Implementación:** `data/remote/BackendHttp.kt` (configuración, cliente, logger), `GoTrueAuthProvider.kt` y `RpcSyncTransport.kt` (`sync_push`, `sync_pull` y `delete_my_account`).
 
 ### 6.2 Configuración
 - Timeouts: conexión 10 s, lectura 20 s, llamada completa 30 s.
@@ -126,6 +138,7 @@ En el servidor: `GOTRUE_SESSIONS_INACTIVITY_TIMEOUT=2160h` (`TURNO_SESSIONS_INAC
 - `apikey` es la clave `anon`, pública por diseño, inyectada por variante de compilación.
 - **Sin interceptor de logs en release.** En debug, un logger propio que elimina `Authorization`, `apikey`, cuerpos de `/token`, `/verify`, `/user` y cualquier campo `*_token`. Un test lo comprueba.
 - Los errores de red se traducen a `AuthError.Network` o `SyncTransportException`; nunca se muestran textos del servidor tal cual.
+- **Sin reintentos ocultos de OkHttp** (`retryOnConnectionFailure(false)`): los reintentos los hacen las capas de arriba a propósito (mismo refresh token, `operation_id` idempotente).
 
 ### 6.3 Seguridad de red
 - `res/xml/network_security_config.xml` con `cleartextTrafficPermitted="false"` y solo anclas del sistema.
@@ -215,11 +228,13 @@ Hasta entonces, el cliente HTTP se compila y se prueba en la JVM, pero producci�
 | `GOTRUE_SESSIONS_INACTIVITY_TIMEOUT=2160h` (D4-7) | 1 (preparado y validado en la pila local; desplegado en la 7) |
 | Migración: `day_error` rechaza `SICK_LEAVE` (D4-1) | 5 |
 | Límite de peticiones a las RPC en el proxy (M2) | 7 |
-| `GOTRUE_MAILER_OTP_EXP=900` y `GOTRUE_RATE_LIMIT_VERIFY` a 10 (§4.2) | 3 (validado en la pila local) |
+| `GOTRUE_MAILER_OTP_EXP=900` y `GOTRUE_RATE_LIMIT_VERIFY` a 10 (§4.2) | 3 (hecho y validado en la pila local) |
+| Plantillas de recuperación y reautenticación con código, servidas por el gateway en el puerto interno 8001 (§4.2) | 3 (hecho) |
+| `/recover` responde siempre `200 {}` en el gateway (enumeración, §4.2) | 3 (hecho) |
 | Ruta `/auth/v1/otp` en el gateway, solo si se elige el flujo (b) de §4.2 | 3 |
 | Límite por IP en el gateway o el proxy para `/verify`, `/recover` y `/otp` (§4.2) | 7 |
-| Plantilla de recuperación con código (§4.2), SMTP, dominio con SPF/DKIM/DMARC y HTTPS | 7 |
-| Script de operador para crear cuentas (§4.2) | 4 |
+| SMTP, dominio con SPF/DKIM/DMARC y HTTPS | 7 |
+| Script de operador para crear cuentas (§4.2): `scripts/create-account.sh` | 4 (adelantado a la 3; hecho) |
 
 ## 12. Privacidad y RGPD
 - **Qué recibe el servidor:** por cada día sincronizado, la fecha, el tipo (trabajo, libre, vacaciones), los intervalos con extras y el origen; tarifas, nóminas, perfil (nombre visible, alias, zona) y contrato; correo y metadatos de sesión en GoTrue.
@@ -265,3 +280,4 @@ Hasta entonces, el cliente HTTP se compila y se prueba en la JVM, pero producci�
 | Fase | Estado | Evidencia |
 |---|---|---|
 | 1 | **Hecha (2026-12-09)** | `AuthManagerTest`: `expiringOfflineNeverEndsTheSession`, `anUncertainRefreshIsRetriedWithTheSameRefreshToken`, `concurrentCallsShareASingleRefresh`, `callsAreBoundedByATimeoutAndCancellable`, `a401IsRefreshedAndRetriedOnceAndASecondOneEndsTheSession`, `theNewPairIsPersistedBeforeItIsUsed`. Sesión en formato 2 (`EncryptedSessionVault`). `compose.yaml` sin valores por defecto para `TURNO_JWT_EXPIRY` y `TURNO_SESSIONS_INACTIVITY_TIMEOUT`. 391 tests JVM en verde; lint sin errores |
+| 3 | **Hecha (2026-12-09)** | §4.2 verificado (`tests/code-flow-test.sh`, 22/22): flujo (a), plantillas con código, `/recover` normalizado en el gateway, `scripts/create-account.sh`. Cliente: `GoTrueAuthProviderTest`, `RpcSyncTransportTest` y `RedactingLoggerTest` (MockWebServer, 15/15); `BackendIntegrationTest` contra la pila local con `tests/app-client-it.sh` (7/7: inicio de sesión, rotación y reutilización del refresh token, `401` con renovación y reintento, `sync_push`/`sync_pull`, aislamiento entre cuentas, sin servidor, borrado de cuenta). `tests/static-checks.sh` 158/158. Producción sigue sin permiso de Internet ni URL |

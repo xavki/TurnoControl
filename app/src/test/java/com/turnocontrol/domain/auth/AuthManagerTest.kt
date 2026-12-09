@@ -261,4 +261,54 @@ class AuthManagerTest {
         auth.signIn(SignInRequest.Google("google-token-a", "nonce-secreto"))
         assertTrue(provider.seen.none { it.contains("clave-sintetica") || it.contains("google-token") || it.contains("nonce-secreto") })
     }
+    // ---------- 0.4.0 §4.2: first or forgotten password with an e-mailed code
+
+    @Test fun aCodeOpensASessionAndSetsTheFirstPassword() = runTest {
+        assertEquals(AccountActionResult.Done, auth.requestCode(" ana@example.invalid "))
+        assertEquals(listOf("ana@example.invalid"), provider.codesRequested)
+        assertEquals(ACCOUNT_A, auth.signIn(SignInRequest.EmailCode("ana@example.invalid", "123456")).account())
+        assertEquals(session, saved.last())
+        val password = "nueva-clave-segura".toCharArray()
+        assertEquals(AccountActionResult.Done, auth.changePassword(password))
+        assertTrue("la contraseña se borra tras el intento", password.all { it == ' ' })
+        auth.signOut()
+        assertEquals(ACCOUNT_A, auth.signIn(email("ana@example.invalid", "nueva-clave-segura")).account())
+        assertTrue(provider.seen.none { "123456" in it || "nueva-clave" in it })
+    }
+
+    @Test fun aWrongOrUnrequestedCodeChangesNothing() = runTest {
+        auth.requestCode("ana@example.invalid")
+        val wrong = auth.signIn(SignInRequest.EmailCode("ana@example.invalid", "000000"))
+        assertEquals(AuthState.Failed(AuthError.InvalidCredentials, AuthState.Guest), wrong)
+        assertEquals(AuthState.Guest, auth.signIn(SignInRequest.EmailCode("bea@example.invalid", "123456")).let { (it as AuthState.Failed).fallback })
+        assertTrue(saved.isEmpty())
+    }
+
+    @Test fun aWeakPasswordIsRefusedAndTheOldOneStillWorks() = runTest {
+        auth.signIn(signInA)
+        assertEquals(AccountActionResult.Failed(AuthError.WeakPassword), auth.changePassword("corta".toCharArray()))
+        auth.signOut()
+        assertEquals(ACCOUNT_A, auth.signIn(signInA).account())
+    }
+
+    @Test fun anOldSessionNeedsTheReauthenticationCodeToChangeThePassword() = runTest {
+        auth.signIn(signInA)
+        now = now.plusSeconds(FakeAuthProvider.REAUTH_AFTER_SECONDS + 60) // Also expires the access token: refreshed first.
+        assertEquals(AccountActionResult.Failed(AuthError.ReauthenticationNeeded), auth.changePassword("otra-clave-segura".toCharArray()))
+        assertEquals(AccountActionResult.Done, auth.requestReauthentication())
+        assertEquals(1, provider.reauthenticationsRequested)
+        assertEquals(AccountActionResult.Done, auth.changePassword("otra-clave-segura".toCharArray(), nonce = provider.nonceCode))
+        assertTrue(provider.rotations(session) >= 1)
+    }
+
+    @Test fun accountOperationsNeedAUsableSession() = runTest {
+        assertEquals(AccountActionResult.Failed(AuthError.InvalidState), auth.changePassword("nueva-clave-segura".toCharArray()))
+        auth.signIn(signInA)
+        afterAccessExpiry(); provider.offline = true
+        assertEquals(AccountActionResult.Failed(AuthError.Network), auth.requestReauthentication())
+        assertTrue("sin conexión la sesión sigue", auth.state is AuthState.Authenticated)
+        provider.offline = false; provider.expire(session)
+        assertEquals(AccountActionResult.Failed(AuthError.Expired), auth.changePassword("nueva-clave-segura".toCharArray()))
+        assertTrue(auth.state is AuthState.SessionExpired)
+    }
 }
