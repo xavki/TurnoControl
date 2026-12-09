@@ -4,6 +4,12 @@ Aplicación Android nativa para organizar turnos programados en un calendario. P
 
 **Versión 0.4.0 — versión definitiva (2026-12-09).** TurnoControl funciona por completo **sin cuenta, sin Internet y sin servidor**: el APK definitivo no pide el permiso de Internet y todos los datos se guardan solo en el dispositivo. No registra horas realmente trabajadas ni calcula nóminas reales: la única cifra económica es una estimación bruta con las tarifas configuradas. Requiere Android 8.0 (API 26) o superior.
 
+## Descarga
+
+**[Descargar TurnoControl 0.4.0 (APK firmado)](https://github.com/xavki/TurnoControl/releases/download/v0.4.0/TurnoControl-0.4.0-release-signed.apk)** · [Página de la versión](https://github.com/xavki/TurnoControl/releases/tag/v0.4.0) · [Notas de la versión](RELEASE_NOTES_0.4.0.md)
+
+SHA-256: `bc24c9c261fa4fad0207965ede1d10ccf214c9e226b28a1368b62a16b2631314`. Si ya tienes la 0.3.0, instálalo encima sin desinstalar: conserva los datos.
+
 - Cierre del proyecto, resultados de las pruebas, instalación, recuperación de datos y apagado del servidor: [docs/CIERRE_PROYECTO_0.4.0.md](docs/CIERRE_PROYECTO_0.4.0.md).
 - Cambios por versión: [CHANGELOG.md](CHANGELOG.md).
 - La sincronización con cuenta está implementada y probada, pero **inactiva** en el APK definitivo (no hay servidor de producción). Diseño: [docs/ARQUITECTURA_0.4.0.md](docs/ARQUITECTURA_0.4.0.md); backend autoalojado: [backend/README.md](backend/README.md).
