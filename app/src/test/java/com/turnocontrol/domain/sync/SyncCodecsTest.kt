@@ -24,14 +24,22 @@ class SyncCodecsTest {
         assertEquals("OCR_REVIEWED", decoded.origin)
     }
 
-    @Test fun everyStoredStateIncludingSickLeaveIsSharedAndUnknownIsNeverStored() {
+    @Test fun sharedStatesRoundTripSickLeaveStaysLocalAndUnknownIsNeverStored() {
         SyncCodecs.shareableDayKinds.forEach { kind ->
             val intervals = if (kind == DayKind.WORK) listOf(ProvisionalInterval(LocalTime.of(8, 0), LocalTime.of(9, 0), 0, 0)) else emptyList()
             val encoded = SyncCodecs.encodeDay(DayRecord(PlannedDay(date, kind, intervals)))
+            assertTrue(encoded is LocalRecord.Shared)
             assertEquals(kind, SyncCodecs.decodeDay(key, encoded.payload).day.kind)
         }
-        assertEquals(DataFormat.persistedDayKinds, SyncCodecs.shareableDayKinds)
-        assertEquals("1|2026-12-31|SICK_LEAVE|MANUAL|", SyncCodecs.encodeDay(DayRecord(PlannedDay(date, DayKind.SICK_LEAVE, emptyList()))).payload.text)
+        // D4-1: every persisted state except sick leave is synchronized.
+        assertEquals(DataFormat.persistedDayKinds - DayKind.SICK_LEAVE, SyncCodecs.shareableDayKinds)
+        val sick = SyncCodecs.encodeDay(DayRecord(PlannedDay(date, DayKind.SICK_LEAVE, emptyList()), "OCR_REVIEWED"))
+        assertEquals(LocalRecord.LocalOnly(SyncPayload(SyncEntity.SCHEDULED_DAY, "1|2026-12-31|SICK_LEAVE|OCR_REVIEWED|")), sick)
+        assertEquals(DayKind.SICK_LEAVE, SyncCodecs.localDay(key, sick).day.kind)
+        assertThrows(SyncFormatException::class.java) { SyncCodecs.decodeDay(key, sick.payload) } // Never as a synchronized day.
+        assertEquals(sick, SyncCodecs.localRecord(key, sick.payload.text))
+        assertTrue(SyncCodecs.localRecord(key, "1|2026-12-31|FREE|MANUAL|") is LocalRecord.Shared)
+        assertThrows(SyncFormatException::class.java) { SyncCodecs.localDay(key, LocalRecord.LocalOnly(SyncPayload(SyncEntity.SCHEDULED_DAY, "1|2026-12-31|FREE|MANUAL|"))) }
         assertThrows(IllegalArgumentException::class.java) { SyncCodecs.encodeDay(DayRecord(PlannedDay(date, DayKind.SICK_LEAVE, listOf(ProvisionalInterval(LocalTime.of(8, 0), LocalTime.of(9, 0), 0, 0))))) }
         assertThrows(IllegalArgumentException::class.java) { SyncCodecs.encodeDay(DayRecord(PlannedDay(date, DayKind.UNKNOWN, emptyList()))) }
     }

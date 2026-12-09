@@ -106,10 +106,43 @@ class SyncStoreTest {
         assertEquals(listOf(existing), db.sync().outbox())
     }
 
-    @Test fun sickLeaveIsQueuedWithOnlyDateAndState() = runTest {
+    /** D4-1 over Room: marking, replacing or deleting a sick-leave day never queues anything. */
+    @Test fun sickLeaveIsNeverQueuedAndDeletingItSendsNothing() = runTest {
         val db = open("sync-sick.db").linked()
         db.put(absent("2026-12-10", DayKind.SICK_LEAVE))
-        assertEquals("1|2026-12-10|SICK_LEAVE|MANUAL|", db.sync().outbox().single().payload)
+        assertTrue(db.sync().outbox().isEmpty())
+        db.put(day("2026-12-11", "08:00-15:00"))
+        val token = server.signIn("ana")
+        SyncStore(db).synchronize(server.transport(token))
+        db.put(absent("2026-12-11", DayKind.SICK_LEAVE)) // Over a synchronized day.
+        assertTrue(db.sync().outbox().isEmpty())
+        db.delete("2026-12-10"); db.delete("2026-12-11")
+        assertTrue(db.sync().outbox().isEmpty())
+        SyncStore(db).synchronize(server.transport(token))
+        assertTrue(server.received.none { it.key == dayKey("2026-12-10") })
+        assertEquals(1, server.received.count { it.key == dayKey("2026-12-11") }) // Only the original WORK day.
+    }
+
+    /** §8.3 over Room: the account's newer version waits across restarts and comes back as a conflict, never silently. */
+    @Test fun aHiddenAccountVersionSurvivesRestartsAndIsReleasedWhenTheSickLeaveGoes() = runTest {
+        var a = open("sync-hidden-a.db").linked(); val b = open("sync-hidden-b.db").linked()
+        val ta = server.signIn("ana"); val tb = server.signIn("ana")
+        a.put(day("2026-12-10", "08:00-15:00")); SyncStore(a).synchronize(server.transport(ta)); SyncStore(b).synchronize(server.transport(tb))
+        server.forbidden += SyncStore(a).deviceId() to dayKey("2026-12-10")
+        a.put(absent("2026-12-10", DayKind.SICK_LEAVE)); SyncStore(a).synchronize(server.transport(ta))
+        b.put(absent("2026-12-10", DayKind.VACATION)); SyncStore(b).synchronize(server.transport(tb))
+        assertFalse(SyncStore(a).synchronize(server.transport(ta)).requiresUserDecision)
+        a = a.reopen("sync-hidden-a.db")
+        assertEquals(setOf(LocalDate.parse("2026-12-10")), SyncStore(a).hiddenDays())
+        assertEquals(DayKind.SICK_LEAVE, a.days().single().kind)
+        assertEquals(1L, a.sync().recordStates().single().serverVersion)
+        server.forbidden.clear()
+        a.put(absent("2026-12-10", DayKind.FREE))
+        assertTrue(SyncStore(a).synchronize(server.transport(ta)).requiresUserDecision)
+        val conflict = a.sync().conflicts().single()
+        assertEquals("1|2026-12-10|FREE|MANUAL|" to "1|2026-12-10|VACATION|MANUAL|", conflict.localPayload to conflict.remotePayload)
+        assertTrue(SyncStore(a).hiddenDays().isEmpty())
+        assertEquals("1|2026-12-10|VACATION|MANUAL|", server.records("ana").getValue(dayKey("2026-12-10")).payload!!.text)
     }
 
     @Test fun configurationCaptureIsDiffBased() = runTest {
@@ -239,7 +272,7 @@ class SyncStoreTest {
 
     // Multi-device convergence over Room
 
-    @Test fun twoDevicesConvergeIncludingSickLeaveConfigurationAndOvertime() = runTest {
+    @Test fun twoDevicesConvergeOnConfigurationAndOvertimeWhileSickLeaveStaysLocal() = runTest {
         val a = open("sync-device-a.db").linked(); val b = open("sync-device-b.db").linked()
         configuration(a).save(draft)
         a.put(day("2026-12-02", "22:00-06:00"), day("2026-12-04", "08:00-12:00 / 16:00-20:00"), absent("2026-12-05", DayKind.VACATION), absent("2026-12-10", DayKind.SICK_LEAVE))
@@ -249,11 +282,12 @@ class SyncStoreTest {
         val ta = server.signIn("ana"); val tb = server.signIn("ana")
         assertEquals(SyncStatus.COMPLETED, SyncStore(a).synchronize(server.transport(ta)).status)
         assertEquals(SyncStatus.COMPLETED, SyncStore(b).synchronize(server.transport(tb)).status)
-        assertEquals(a.days(), b.days())
+        assertEquals(a.days().filter { it.kind != DayKind.SICK_LEAVE }, b.days())
         assertEquals(150, b.days().first { it.date == LocalDate.parse("2026-12-06") }.extraMinutes())
-        assertEquals(DayKind.SICK_LEAVE, b.days().first { it.date == LocalDate.parse("2026-12-10") }.kind)
+        assertNull(b.days().firstOrNull { it.date == LocalDate.parse("2026-12-10") }) // D4-1: stays on device a.
+        assertTrue(server.received.none { it.key == dayKey("2026-12-10") })
         assertEquals("Perfil sincronizado", b.schedule().profile()!!.displayName)
-        assertEquals(ScheduleSummary.month(a.days(), YearMonth.of(2026, 12)), ScheduleSummary.month(b.days(), YearMonth.of(2026, 12)))
+        assertEquals(ScheduleSummary.month(a.days().filter { it.kind != DayKind.SICK_LEAVE }, YearMonth.of(2026, 12)), ScheduleSummary.month(b.days(), YearMonth.of(2026, 12)))
         // Remote writes do not leave fake outgoing changes behind.
         assertTrue(b.sync().outbox().isEmpty())
     }
@@ -263,17 +297,50 @@ class SyncStoreTest {
         val ta = server.signIn("ana"); val tb = server.signIn("ana")
         a.put(day("2026-12-02", "08:00-16:00")); SyncStore(a).synchronize(server.transport(ta)); SyncStore(b).synchronize(server.transport(tb))
         a.put(day("2026-12-02", "08:00-17:00")); SyncStore(a).synchronize(server.transport(ta))
-        b.put(absent("2026-12-02", DayKind.SICK_LEAVE))
+        b.put(absent("2026-12-02", DayKind.VACATION))
         assertTrue(SyncStore(b).synchronize(server.transport(tb)).requiresUserDecision)
         b = b.reopen("sync-conflict-b.db")
         val row = b.sync().conflicts().single()
-        assertEquals("VERSION" to "1|2026-12-02|SICK_LEAVE|MANUAL|", row.kind to row.localPayload)
-        assertEquals(DayKind.SICK_LEAVE, b.days().single().kind) // Never silently replaced.
+        assertEquals("VERSION" to "1|2026-12-02|VACATION|MANUAL|", row.kind to row.localPayload)
+        assertEquals(DayKind.VACATION, b.days().single().kind) // Never silently replaced.
         assertThrows(IllegalArgumentException::class.java) { runBlocking { b.put(day("2026-12-02", "06:00-10:00")) } }
         assertEquals(ResolutionOutcome.KEPT_REMOTE, SyncStore(b).resolve(dayKey("2026-12-02"), Resolution.KEEP_REMOTE, today).outcome)
         assertEquals(day("2026-12-02", "08:00-17:00"), b.days().single())
-        assertEquals("LOCAL" to "1|2026-12-02|SICK_LEAVE|MANUAL|", b.sync().recovered().single().let { it.source to it.payload })
+        assertEquals("LOCAL" to "1|2026-12-02|VACATION|MANUAL|", b.sync().recovered().single().let { it.source to it.payload })
         assertTrue(b.sync().conflicts().isEmpty())
+    }
+
+    /** §9: after a restore, the same preview as linking; one transaction applies it and synchronization resumes. */
+    @Test fun aRestoreIsReviewedAgainstTheAccountBeforeSynchronizingAgain() = runTest {
+        val a = open("sync-review-a.db").linked(); val b = open("sync-review-b.db").linked()
+        val ta = server.signIn("ana"); val tb = server.signIn("ana")
+        a.put(day("2026-12-01", "08:00-15:00"), absent("2026-12-02", DayKind.FREE)); SyncStore(a).synchronize(server.transport(ta))
+        SyncStore(b).synchronize(server.transport(tb)); b.put(absent("2026-12-02", DayKind.VACATION)); SyncStore(b).synchronize(server.transport(tb))
+        // The "restored" data, then what BackupRepository does in the restore transaction.
+        a.put(day("2026-12-01", "09:00-15:00"), absent("2026-12-03", DayKind.SICK_LEAVE), absent("2026-12-04", DayKind.FREE))
+        a.sync().onUserDataReplaced()
+        val deviceA = SyncStore(a).deviceId()
+        server.forbidden += deviceA to dayKey("2026-12-03")
+        assertEquals(SyncStatus.REVIEW_REQUIRED, SyncStore(a).synchronize(server.transport(ta)).status)
+        val review = RestoreReview(a, com.turnocontrol.data.accounts.OperationGate())
+        assertTrue(review.required())
+        val snapshot = review.preview(server.transport(ta))!!
+        val kinds = snapshot.plan.entries.filter { it.key.entity == SyncEntity.SCHEDULED_DAY }.associate { it.key.key to it.kind }
+        assertEquals(mapOf("2026-12-01" to LinkKind.CONFLICT, "2026-12-02" to LinkKind.CONFLICT, "2026-12-03" to LinkKind.LOCAL_ONLY, "2026-12-04" to LinkKind.IMPORT), kinds)
+        assertEquals(1, snapshot.sickLeaveKept)
+        val decisions = mapOf(dayKey("2026-12-01") to Resolution.KEEP_LOCAL, dayKey("2026-12-02") to Resolution.KEEP_REMOTE)
+        assertEquals(ReviewOutcome.NeedsAcknowledgement(listOf(dayKey("2026-12-01"))), review.apply(snapshot, decisions, acknowledgeReplacements = false))
+        assertTrue(review.apply(snapshot, decisions, acknowledgeReplacements = true) is ReviewOutcome.Applied)
+        assertFalse(review.required())
+        assertEquals(listOf(day("2026-12-01", "09:00-15:00"), absent("2026-12-02", DayKind.VACATION), absent("2026-12-03", DayKind.SICK_LEAVE), absent("2026-12-04", DayKind.FREE)), a.days())
+        assertEquals(SyncStatus.COMPLETED, SyncStore(a).synchronize(server.transport(ta)).status)
+        val records = server.records("ana")
+        assertEquals("1|2026-12-01|WORK|MANUAL|09:00+0-15:00+0:N", records.getValue(dayKey("2026-12-01")).payload!!.text)
+        assertEquals("1|2026-12-02|VACATION|MANUAL|", records.getValue(dayKey("2026-12-02")).payload!!.text)
+        assertTrue(dayKey("2026-12-04") in records && dayKey("2026-12-03") !in records)
+        assertTrue(a.sync().outbox().isEmpty() && a.sync().conflicts().isEmpty())
+        // A second preview is not needed any more.
+        assertNull(review.preview(server.transport(ta)))
     }
 
     // Quarantine

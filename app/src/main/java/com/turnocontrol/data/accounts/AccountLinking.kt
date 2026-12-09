@@ -25,7 +25,8 @@ import java.time.Instant
  */
 
 sealed interface LinkOutcome {
-    data class Applied(val written: Int, val replacedInAccount: Int, val skippedFromGuest: Int) : LinkOutcome
+    /** [localOnly]: sick-leave days copied to this device only (D4-1), included in [written]. */
+    data class Applied(val written: Int, val replacedInAccount: Int, val skippedFromGuest: Int, val localOnly: Int = 0) : LinkOutcome
     data object AlreadyLinked : LinkOutcome
     data object Cancelled : LinkOutcome
     data class NeedsDecisions(val keys: List<RecordKey>) : LinkOutcome
@@ -52,12 +53,13 @@ class AccountLinker(private val gate: OperationGate, private val clock: () -> In
      * The account's data as the server and its queue see it. A record that is neither known to the server nor pending
      * (the "Mi calendario" placeholder profile created locally when remote days were applied) is not account data:
      * in a linked database every real edit is captured, so it is left out and cannot cause a false conflict.
+     * Local-only days (sick leave, D4-1) are account data on this device although the server never sees them.
      */
     private suspend fun accountState(db: TurnoDatabase) = db.withTransaction {
         val dao = db.sync()
         val known = dao.recordStates().associate { r -> RecordKey(SyncEntity.valueOf(r.entity), r.recordKey).let { it to r.known(it) } }
         val pending = dao.outbox().map { RecordKey(SyncEntity.valueOf(it.entity), it.recordKey) }.toSet()
-        Triple(SyncRecords.all(db).filterKeys { it in known || it in pending }, known,
+        Triple(SyncRecords.all(db).filter { (key, value) -> key in known || key in pending || value is LocalRecord.LocalOnly }, known,
             dao.quarantine().map { RecordKey(SyncEntity.valueOf(it.entity), it.recordKey) }.toSet())
     }
     private suspend fun guestRecords(guest: TurnoDatabase) = guest.withTransaction { SyncRecords.all(guest) }
@@ -100,7 +102,7 @@ class AccountLinker(private val gate: OperationGate, private val clock: () -> In
             return@operation LinkOutcome.BackupFailed("No se pudo guardar la copia previa a la vinculación. No se ha cambiado nada.")
         }
 
-        val expected = ready.changes.entries.joinToString("\n") { (k, v) -> "$k\t${sha((v as LocalRecord.Shared?)?.payload?.text)}" }
+        val expected = ready.changes.entries.joinToString("\n") { (k, v) -> "$k\t${sha(v?.payload?.text)}" }
         write(journal(account), "APPLYING $planId ${account.location.namespace.tag}\n$expected")
         db.withTransaction {
             ready.changes.entries.sortedBy { order.indexOf(it.key.entity) }.forEach { (key, value) ->
@@ -111,7 +113,7 @@ class AccountLinker(private val gate: OperationGate, private val clock: () -> In
         }
         check(verify(db, ready.changes)) { "La vinculación no se pudo verificar." }
         write(journal(account), "COMPLETE $planId ${account.location.namespace.tag}")
-        LinkOutcome.Applied(ready.changes.size, ready.replacedInAccount.size, ready.skippedFromGuest.size)
+        LinkOutcome.Applied(ready.changes.size, ready.replacedInAccount.size, ready.skippedFromGuest.size, ready.localOnly.size)
     }
 
     /** At startup or before a new attempt: settles an interrupted linking of THIS account only. */
@@ -126,7 +128,7 @@ class AccountLinker(private val gate: OperationGate, private val clock: () -> In
         val applied = lines.drop(1).filter { it.isNotBlank() }.all { line ->
             val (key, digest) = line.split("\t")
             val (entity, id) = key.split(":", limit = 2)
-            sha((current[RecordKey(SyncEntity.valueOf(entity), id)] as LocalRecord.Shared?)?.payload?.text) == digest
+            sha(current[RecordKey(SyncEntity.valueOf(entity), id)]?.payload?.text) == digest
         }
         return if (applied) { write(file, "COMPLETE ${header[1]} ${header[2]}"); LinkRecovery.COMPLETED }
             else { file.delete(); LinkRecovery.DISCARDED } // The transaction never committed: the account is unchanged.

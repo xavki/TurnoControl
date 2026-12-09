@@ -31,10 +31,8 @@ data class ContractRecord(val type: String, val agreedMinutes: Long, val unit: S
  */
 object SyncCodecs {
     private val origins = setOf("MANUAL", "OCR_REVIEWED")
-    /** Every stored day state is synchronized (revised D9 includes SICK_LEAVE); UNKNOWN is never stored. */
-    val shareableDayKinds = setOf(DayKind.WORK, DayKind.FREE, DayKind.VACATION, DayKind.SICK_LEAVE)
-    /** Sick leave is only ever marked by hand, so its payload carries nothing beyond the date and the state. */
-    private const val SICK_LEAVE_ORIGIN = "MANUAL"
+    /** Day states that are synchronized. SICK_LEAVE stays on the device (D4-1); UNKNOWN is never stored. */
+    val shareableDayKinds = setOf(DayKind.WORK, DayKind.FREE, DayKind.VACATION)
     private val intervalPattern = Regex("""(\d{2}):(\d{2})\+([01])-(\d{2}):(\d{2})\+([01]):([NE])""")
 
     fun dayKey(date: LocalDate) = RecordKey(SyncEntity.SCHEDULED_DAY, date.toString())
@@ -47,26 +45,37 @@ object SyncCodecs {
 
     /**
      * Allowlisted serialization: only date, state, intervals and origin are written; nothing else of the domain
-     * object can reach a payload. A sick-leave day is written as date + SICK_LEAVE only: its origin is not
-     * synchronized (always written as MANUAL), so a stored OCR_REVIEWED provenance stays on the device.
+     * object can reach a payload. A sick-leave day becomes a [LocalRecord.LocalOnly] (same canonical text, real
+     * origin): it is never queued or sent (D4-1).
      */
-    fun encodeDay(record: DayRecord): LocalRecord.Shared {
+    fun encodeDay(record: DayRecord): LocalRecord {
         val day = record.day
-        require(day.kind in shareableDayKinds) { "Un día sin configurar no se guarda." }
+        require(day.kind in shareableDayKinds || day.kind == DayKind.SICK_LEAVE) { "Un día sin configurar no se guarda." }
         require(record.origin in origins) { "Origen desconocido «${record.origin}»." }
         PlannedScheduleValidator.validate(listOf(day))?.let { throw IllegalArgumentException(it) }
-        val shared = if (day.kind == DayKind.SICK_LEAVE) record.copy(origin = SICK_LEAVE_ORIGIN) else record
-        return LocalRecord.Shared(SyncPayload(SyncEntity.SCHEDULED_DAY, dayText(shared)))
+        val payload = SyncPayload(SyncEntity.SCHEDULED_DAY, dayText(record))
+        return if (day.kind == DayKind.SICK_LEAVE) LocalRecord.LocalOnly(payload) else LocalRecord.Shared(payload)
     }
 
-    /** Strict decoding: unknown states, extra fields or extra data on a sick-leave day are refused, never reinterpreted. */
+    /** Strict decoding of a synchronized day: unknown states, extra fields and sick leave (D4-1) are refused. */
     fun decodeDay(key: RecordKey, payload: SyncPayload): DayRecord = parseDay(key, payload.text).also {
+        if (it.day.kind == DayKind.SICK_LEAVE) throw SyncFormatException("Una baja médica no se sincroniza.")
         if (it.day.kind !in shareableDayKinds) throw SyncFormatException("Tipo de día no admitido en datos sincronizados.")
-        if (it.day.kind == DayKind.SICK_LEAVE && it.origin != SICK_LEAVE_ORIGIN) throw SyncFormatException("Una baja médica no admite datos adicionales.")
     }
 
+    /** Any day held on this device, sick leave included. */
     fun localDay(key: RecordKey, record: LocalRecord): DayRecord = when (record) {
         is LocalRecord.Shared -> decodeDay(key, record.payload)
+        is LocalRecord.LocalOnly -> parseDay(key, record.payload.text).also {
+            if (it.day.kind != DayKind.SICK_LEAVE) throw SyncFormatException("Solo una baja médica se queda en el dispositivo.")
+        }
+    }
+
+    /** Rebuilds a stored local text (conflicts, recovery copies) with the right kind: a sick-leave day is never Shared. */
+    fun localRecord(key: RecordKey, text: String): LocalRecord {
+        val payload = SyncPayload(key.entity, text)
+        val sick = key.entity == SyncEntity.SCHEDULED_DAY && text.split("|").getOrNull(2) == DayKind.SICK_LEAVE.name
+        return if (sick) LocalRecord.LocalOnly(payload) else LocalRecord.Shared(payload)
     }
 
     private fun dayText(record: DayRecord) = listOf("1", record.day.date.toString(), record.day.kind.name, record.origin,

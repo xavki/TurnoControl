@@ -12,8 +12,10 @@ import java.time.LocalDate
  *  - Versions are assigned by the server only; device clocks never order anything.
  *  - Every outgoing change has a stable operation id; resending it can never apply it twice.
  *  - Different content is never overwritten silently: it becomes a [SyncConflict] for the user.
- *  - Payloads are an allowlist of calendar fields (date, day state, intervals, origin). Sick leave is synchronized
- *    as a plain day state (revised decision D9): no diagnosis, reason or document field exists anywhere in the model.
+ *  - Payloads are an allowlist of calendar fields (date, day state, intervals, origin). No diagnosis, reason or
+ *    document field exists anywhere in the model.
+ *  - Sick leave never leaves the device (0.4.0, decision D4-1; docs/ARQUITECTURA_0.4.0.md §8): a SICK_LEAVE day is a
+ *    [LocalRecord.LocalOnly], nothing is queued for it, and a request carrying one is a programming error.
  */
 
 /** Data format of synchronized payloads understood by this version. Newer payloads are quarantined, never coerced. */
@@ -29,13 +31,22 @@ data class RecordKey(val entity: SyncEntity, val key: String) {
 /** Canonical, deterministic content of a shareable record. Equal text means equal content. */
 data class SyncPayload(val entity: SyncEntity, val text: String)
 
-/**
- * What a device holds for a key. Every stored calendar state is synchronized; adding a device-only kind of record
- * would require an explicit owner decision.
- */
+/** What a device holds for a key. [payload] is its canonical text (for a [LocalOnly] day, never sent anywhere). */
 sealed interface LocalRecord {
-    data class Shared(val payload: SyncPayload) : LocalRecord
+    val payload: SyncPayload
+    data class Shared(override val payload: SyncPayload) : LocalRecord
+    /**
+     * Kept on this device only (a sick-leave day, D4-1). It hides, without replacing, whatever the account holds for the
+     * same key; newer remote versions of that key wait in [Replica.hidden] until it is gone.
+     */
+    data class LocalOnly(override val payload: SyncPayload) : LocalRecord
 }
+
+/** Defence in depth for D4-1: no sick-leave payload may ever be part of an outgoing change. */
+private fun requireSendable(payload: SyncPayload?) =
+    require(payload == null || !(payload.entity == SyncEntity.SCHEDULED_DAY && payload.text.split("|").getOrNull(2) == "SICK_LEAVE")) {
+        "Una baja médica nunca se sincroniza."
+    }
 
 /** The server's state of a record as last seen by this device. */
 data class KnownVersion(val version: Long, val deleted: Boolean, val payload: SyncPayload?)
@@ -55,6 +66,7 @@ data class PendingChange(
     init {
         require((op == ChangeOp.DELETE) == (payload == null)) { "Un borrado no lleva contenido y una escritura siempre lo lleva." }
         require(payload == null || payload.entity == key.entity) { "El contenido no corresponde a la entidad." }
+        requireSendable(payload)
     }
 }
 
@@ -64,7 +76,9 @@ data class RemoteRecord(
     val payload: SyncPayload?, val operationId: String,
 )
 
-data class PushRequest(val operationId: String, val key: RecordKey, val op: ChangeOp, val payload: SyncPayload?, val baseVersion: Long?, val dataFormat: Int = SYNC_DATA_FORMAT)
+data class PushRequest(val operationId: String, val key: RecordKey, val op: ChangeOp, val payload: SyncPayload?, val baseVersion: Long?, val dataFormat: Int = SYNC_DATA_FORMAT) {
+    init { requireSendable(payload) }
+}
 
 sealed interface PushResult {
     val operationId: String

@@ -80,8 +80,12 @@ select test.ok((public.sync_pull(0, 100)->'changes'->0->>'version')::int = 1 and
 select test.ok(test.push1('a0000000-0000-4000-8000-000000000002', 'SCHEDULED_DAY', '2026-12-02', 'UPSERT', '1|2026-12-02|FREE|MANUAL|', null) ->> 'status' = 'CONFLICT', 'A: base obsoleta (nula) = conflicto');
 select test.ok(test.push1('a0000000-0000-4000-8000-000000000003', 'SCHEDULED_DAY', '2026-12-02', 'UPSERT', '1|2026-12-02|FREE|MANUAL|', 7) ->> 'status' = 'CONFLICT', 'A: base futura (fuera de orden) = conflicto');
 select test.ok((select payload from jsonb_to_recordset(public.sync_pull(0, 100)->'changes') as x(payload text)) like '%22:00+0-06:00+1:E', 'A: el conflicto no sobrescribió nada');
-select test.ok(test.push1('a0000000-0000-4000-8000-000000000004', 'SCHEDULED_DAY', '2026-12-02', 'UPSERT', '1|2026-12-02|SICK_LEAVE|MANUAL|', 1)
-  = '{"operation_id":"a0000000-0000-4000-8000-000000000004","status":"APPLIED","version":2,"seq":2}'::jsonb, 'A: baja médica (fecha y estado) aplicada sobre versión 1');
+-- 0.4.0 (D4-1): sick leave never reaches the server; even its plain form is refused and nothing is written.
+select test.ok(test.push1('a0000000-0000-4000-8000-0000000000b1', 'SCHEDULED_DAY', '2026-12-02', 'UPSERT', '1|2026-12-02|SICK_LEAVE|MANUAL|', 1)
+  = '{"operation_id":"a0000000-0000-4000-8000-0000000000b1","status":"REJECTED","reason":"una baja médica no se sincroniza"}'::jsonb, 'A: baja médica rechazada (D4-1)');
+select test.ok((public.sync_pull(0, 100)->'changes'->0) @> '{"version":1}' and jsonb_array_length(public.sync_pull(0, 100)->'changes') = 1, 'A: la baja rechazada no escribió nada');
+select test.ok(test.push1('a0000000-0000-4000-8000-000000000004', 'SCHEDULED_DAY', '2026-12-02', 'UPSERT', '1|2026-12-02|VACATION|MANUAL|', 1)
+  = '{"operation_id":"a0000000-0000-4000-8000-000000000004","status":"APPLIED","version":2,"seq":2}'::jsonb, 'A: vacaciones aplicadas sobre versión 1');
 select test.ok(test.push1('a0000000-0000-4000-8000-000000000005', 'SCHEDULED_DAY', '2026-12-02', 'DELETE', null, 2) ->> 'status' = 'APPLIED', 'A: borrado real = lápida');
 select test.ok((public.sync_pull(2, 100)->'changes'->0) @> '{"deleted":true,"payload":null,"version":3}', 'A: la lápida no lleva contenido');
 select test.ok(test.push1('a0000000-0000-4000-8000-000000000006', 'SCHEDULED_DAY', '2026-12-03', 'UPSERT', '1|2026-12-03|VACATION|MANUAL|', null) ->> 'status' = 'APPLIED', 'A: vacaciones');
@@ -94,6 +98,7 @@ select test.ok(test.push1('a0000000-0000-4000-8000-00000000000a', 'PAYSLIP', '20
 do $$
 declare
   cases text[][] := array[
+    array['SCHEDULED_DAY','2026-12-10','1|2026-12-10|SICK_LEAVE|MANUAL|','baja médica (D4-1: nunca se sincroniza)'],
     array['SCHEDULED_DAY','2026-12-10','1|2026-12-10|SICK_LEAVE|OCR_REVIEWED|','baja con procedencia adicional'],
     array['SCHEDULED_DAY','2026-12-10','1|2026-12-10|SICK_LEAVE|MANUAL|08:00+0-12:00+0:N','baja con horas'],
     array['SCHEDULED_DAY','2026-12-10','1|2026-12-10|SICK_LEAVE|MANUAL||gripe','baja con campo extra (diagnóstico)'],

@@ -29,7 +29,7 @@ grant execute on function test.claims(text, text, int, int) to public;
 set role authenticated;
 select test.claims('00000000-0000-4000-8000-0000000000c1', '5e550000-0000-4000-8000-0000000000c1', 5);
 select public.sync_push('11111111-1111-4111-8111-1111111111c1', jsonb_build_array(test.m('c1000000-0000-4000-8000-000000000001', 'SCHEDULED_DAY', '2027-07-01', 'UPSERT', '1|2027-07-01|FREE|MANUAL|', null)));
-select public.sync_push('11111111-1111-4111-8111-1111111111c1', jsonb_build_array(test.m('c1000000-0000-4000-8000-000000000002', 'SCHEDULED_DAY', '2027-07-01', 'UPSERT', '1|2027-07-01|SICK_LEAVE|MANUAL|', 1)));
+select public.sync_push('11111111-1111-4111-8111-1111111111c1', jsonb_build_array(test.m('c1000000-0000-4000-8000-000000000002', 'SCHEDULED_DAY', '2027-07-01', 'UPSERT', '1|2027-07-01|VACATION|MANUAL|', 1)));
 select test.claims('00000000-0000-4000-8000-0000000000d1', '5e550000-0000-4000-8000-0000000000d1', 5);
 select public.sync_push('11111111-1111-4111-8111-1111111111d1', jsonb_build_array(test.m('d1000000-0000-4000-8000-000000000001', 'SCHEDULED_DAY', '2027-07-01', 'UPSERT', '1|2027-07-01|VACATION|MANUAL|', null)));
 reset role;

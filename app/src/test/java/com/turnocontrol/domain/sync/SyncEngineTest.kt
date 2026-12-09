@@ -395,174 +395,183 @@ class SyncEngineTest {
         }
     }
 
-    // Sick leave (revised D9): a synchronized day state that carries only the date and the state.
+    // Sick leave stays on the device (0.4.0, D4-1; docs/ARQUITECTURA_0.4.0.md §8). The server never receives the date of
+    // a sick-leave day: every scenario marks it forbidden, so any request carrying it fails at once.
 
-    private val sickPayloadText = "1|2026-12-10|SICK_LEAVE|MANUAL|"
     private fun sick(date: String) = kind(date, DayKind.SICK_LEAVE)
+    private fun Device.hidden(date: String) = replica.hidden[key(date)]
+    private fun Device.forbid(date: String) { server.forbidden += replica.deviceId to key(date) }
+    private fun Device.allow(date: String) { server.forbidden -= replica.deviceId to key(date) }
 
-    @Test fun t25_singleSickLeaveDayPropagatesWithOnlyDateAndState() {
-        val a = Device("ana", "A"); val b = Device("ana", "B")
+    @Test fun t25_aNewSickLeaveDayIsNeverQueuedOrSent() {
+        val a = Device("ana", "A"); val b = Device("ana", "B"); a.forbid("2026-12-10")
         assertEquals(EditKind.CREATED, a.put(key("2026-12-10"), sick("2026-12-10")))
-        assertEquals(ChangeOp.UPSERT, a.replica.outbox.single().op)
-        a.sync(); b.sync()
-        assertConverged(a, b)
-        assertEquals(DayKind.SICK_LEAVE, b.day("2026-12-10")!!.kind)
-        assertEquals(sickPayloadText, server.received.single().payload!!.text) // Nothing beyond date and state.
-        assertNoTombstones("ana")
-    }
-
-    @Test fun t25_workDayChangedToSickLeaveIsAnUpdateNotADeletion() {
-        val a = Device("ana", "A"); val b = Device("ana", "B")
-        a.put(key("2026-12-10"), day("2026-12-10", "17:00-23:00")); a.sync(); b.sync()
-        assertEquals(EditKind.UPDATED, a.put(key("2026-12-10"), sick("2026-12-10")))
-        val change = a.replica.outbox.single()
-        assertEquals(ChangeOp.UPSERT, change.op)
-        assertEquals(1L, change.baseVersion)
-        a.sync(); b.sync()
-        assertConverged(a, b)
-        assertEquals(PlannedDay(LocalDate.parse("2026-12-10"), DayKind.SICK_LEAVE, emptyList()), b.day("2026-12-10")) // Intervals dropped by the day rules.
-        assertEquals(2L, server.records("ana").getValue(key("2026-12-10")).version)
-        assertNoTombstones("ana")
-    }
-
-    @Test fun t25_vacationChangedToSickLeavePropagates() {
-        val a = Device("ana", "A"); val b = Device("ana", "B")
-        (14..16).forEach { a.put(key("2026-08-$it"), kind("2026-08-$it", DayKind.VACATION)) }
-        a.sync(); b.sync()
-        a.put(key("2026-08-15"), sick("2026-08-15")); a.sync(); b.sync()
-        assertConverged(a, b)
-        assertEquals(listOf(DayKind.VACATION, DayKind.SICK_LEAVE, DayKind.VACATION), (14..16).map { b.day("2026-08-$it")!!.kind })
-        val summary = ScheduleSummary.month((14..16).map { b.day("2026-08-$it")!! }, YearMonth.of(2026, 8))
-        assertEquals(2 to 1, summary.vacationDays to summary.sickDays)
-        assertNoTombstones("ana")
-    }
-
-    private fun conflictOn(date: String, onA: LocalRecord?, onB: LocalRecord?, initial: LocalRecord? = day(date, "08:00-16:00")): Pair<Device, Device> {
-        // Device ids must be unique per device: operation ids derive from them and the server deduplicates by id.
-        val a = Device("ana", "A-$date"); val b = Device("ana", "B-$date")
-        if (initial != null) { a.put(key(date), initial); a.sync(); b.sync() }
-        a.put(key(date), onA); b.put(key(date), onB)
-        a.sync(); b.sync()
-        return a to b
-    }
-
-    @Test fun t25_workFreeAndVacationAgainstSickLeaveRequireADecision() {
-        listOf("2026-12-10" to day("2026-12-10", "17:00-23:00"), "2026-12-11" to kind("2026-12-11", DayKind.FREE),
-            "2026-12-12" to kind("2026-12-12", DayKind.VACATION)).forEach { (date, other) ->
-            val (a, b) = conflictOn(date, other, sick(date), initial = day(date, "09:00-13:00"))
-            val conflict = b.replica.conflicts.getValue(key(date))
-            assertEquals(setOf(key(date)), b.replica.conflicts.keys)
-            assertEquals(ConflictKind.VERSION, conflict.kind)
-            assertEquals(DayKind.SICK_LEAVE, b.day(date)!!.kind) // Local choice kept until the user decides.
-            assertEquals(other, LocalRecord.Shared(conflict.remote!!.payload!!)) // The other side is kept for the decision, not overwritten.
-            assertTrue(a.replica.conflicts.isEmpty())
-        }
-    }
-
-    @Test fun t25_identicalSickLeaveOnTwoDevicesResolvesAutomatically() {
-        val (a, b) = conflictOn("2026-12-10", sick("2026-12-10"), sick("2026-12-10"))
-        assertConverged(a, b)
-        assertEquals(2L, server.records("ana").getValue(key("2026-12-10")).version)
-    }
-
-    @Test fun t25_sickLeaveAgainstAnActualDeletionIsAConflictNotAMerge() {
-        val (a, b) = conflictOn("2026-12-10", null, sick("2026-12-10"))
-        assertTrue(server.records("ana").getValue(key("2026-12-10")).deleted) // The deletion was a real one.
-        assertTrue(b.replica.conflicts.getValue(key("2026-12-10")).remote!!.deleted)
-        assertEquals(ResolutionOutcome.KEPT_LOCAL, b.resolve(key("2026-12-10"), Resolution.KEEP_LOCAL).outcome)
-        b.sync(); a.sync()
-        assertConverged(a, b)
+        assertTrue(a.replica.records.getValue(key("2026-12-10")) is LocalRecord.LocalOnly)
+        assertTrue(a.replica.outbox.isEmpty())
+        assertEquals(SyncStatus.COMPLETED, a.sync().status); b.sync()
+        assertTrue(server.records("ana").isEmpty() && server.received.isEmpty())
+        assertNull(b.day("2026-12-10"))
         assertEquals(DayKind.SICK_LEAVE, a.day("2026-12-10")!!.kind)
-        assertFalse(server.records("ana").getValue(key("2026-12-10")).deleted)
     }
 
-    @Test fun t25_sickLeaveEditedIndependentlyOnTwoDevicesAndCancelledResolution() {
-        val (a, b) = conflictOn("2026-12-10", day("2026-12-10", "17:00-23:00"), kind("2026-12-10", DayKind.FREE), initial = sick("2026-12-10"))
-        val before = b.replica
-        assertEquals(ResolutionOutcome.CANCELLED, b.resolve(key("2026-12-10"), Resolution.CANCEL).outcome)
-        assertEquals(before, b.replica)
-        assertEquals(EditKind.BLOCKED_BY_CONFLICT, b.put(key("2026-12-10"), sick("2026-12-10")))
-        assertEquals(ResolutionOutcome.KEPT_REMOTE, b.resolve(key("2026-12-10"), Resolution.KEEP_REMOTE).outcome)
-        assertEquals(kind("2026-12-10", DayKind.FREE), b.replica.recovered.single().content)
-        b.sync()
-        assertConverged(a, b)
-    }
-
-    @Test fun t25_multiDaySickLeaveRangeWhileAnotherDeviceIsOffline() {
+    /** §8.5 test 1: the queue stays empty, nothing is sent for that date and the other device keeps the old version. */
+    @Test fun t25_markingASynchronizedDayAsSickLeaveSendsNothing() {
         val a = Device("ana", "A"); val b = Device("ana", "B")
-        (10..14).forEach { a.put(key("2026-12-$it"), day("2026-12-$it", "17:00-23:00")) }
+        a.put(key("2026-12-10"), day("2026-12-10", "08:00-15:00")); a.sync(); b.sync()
+        a.forbid("2026-12-10")
+        assertEquals(EditKind.UPDATED, a.put(key("2026-12-10"), sick("2026-12-10")))
+        assertTrue(a.replica.outbox.isEmpty())
         a.sync(); b.sync()
-        (10..14).forEach { a.put(key("2026-12-$it"), sick("2026-12-$it")) } // Range marked on A.
-        b.put(key("2026-12-12"), day("2026-12-12", "18:00-23:00")) // B offline edits one day of the range.
-        a.sync(); b.sync()
-        assertEquals(setOf(key("2026-12-12")), b.replica.conflicts.keys) // Only the day edited on both sides.
-        assertEquals(listOf(10, 11, 13, 14).map { DayKind.SICK_LEAVE }, listOf(10, 11, 13, 14).map { b.day("2026-12-$it")!!.kind })
-        b.resolve(key("2026-12-12"), Resolution.KEEP_REMOTE); b.sync()
-        assertConverged(a, b)
-        assertEquals(5, ScheduleSummary.month((10..14).map { b.day("2026-12-$it")!! }, YearMonth.of(2026, 12)).sickDays)
-        assertEquals(5, server.records("ana").size) // No duplicate records.
+        assertEquals(1L, server.records("ana").getValue(key("2026-12-10")).version) // No upsert, no tombstone.
+        assertEquals(day("2026-12-10", "08:00-15:00"), b.replica.records[key("2026-12-10")])
+        assertEquals(DayKind.SICK_LEAVE, a.day("2026-12-10")!!.kind)
+        assertEquals(1L, a.replica.known.getValue(key("2026-12-10")).version)
+        assertTrue(a.replica.conflicts.isEmpty() && b.replica.conflicts.isEmpty())
         assertNoTombstones("ana")
     }
 
-    @Test fun t25_interruptedAndDuplicatedSickLeaveOperationsApplyOnce() {
-        val a = Device("ana", "A"); val b = Device("ana", "B")
-        a.put(key("2026-12-10"), day("2026-12-10", "17:00-23:00")); a.sync(); b.sync()
-        a.put(key("2026-12-10"), sick("2026-12-10"))
-        server.failNext(FakeSyncServer.Failure.AFTER_APPLY)
-        assertEquals(SyncStatus.INTERRUPTED, a.sync().status)
-        val sent = a.replica.outbox.single()
-        assertEquals(SyncStatus.COMPLETED, a.sync().status) // Same operation id resent.
-        val request = PushRequest(sent.operationId, sent.key, sent.op, sent.payload, sent.baseVersion)
-        assertTrue(server.push(a.token, "A", listOf(request)).single() is PushResult.Applied) // Duplicate delivery: stored result.
-        assertEquals(2L, server.records("ana").getValue(key("2026-12-10")).version)
-        b.sync()
-        assertConverged(a, b)
-        assertEquals(DayKind.SICK_LEAVE, b.day("2026-12-10")!!.kind)
-    }
-
-    @Test fun t25_staleDeviceReconnectingSeesTheSickLeave() {
-        val a = Device("ana", "A"); val c = Device("ana", "C")
-        a.put(key("2026-12-10"), day("2026-12-10", "17:00-23:00")); a.sync(); c.sync()
-        a.put(key("2026-12-10"), sick("2026-12-10")); a.sync()
-        (11..20).forEach { a.put(key("2026-12-$it"), day("2026-12-$it", "17:00-23:00")); a.sync() }
-        c.sync(page = 3)
-        assertConverged(a, c)
-        assertEquals(DayKind.SICK_LEAVE, c.day("2026-12-10")!!.kind)
-    }
-
-    @Test fun t25_medicalOrUnsupportedFieldsCannotEnterAPayload() {
+    @Test fun t25_aPendingEditIsDroppedWhenTheDayBecomesSickLeave() {
         val a = Device("ana", "A")
-        val forged = listOf(
-            "1|2026-12-10|SICK_LEAVE|MANUAL||gripe",             // Extra field.
-            "1|2026-12-10|SICK_LEAVE|MANUAL|diagnostico=gripe",   // Free text in the intervals field.
-            "1|2026-12-10|SICK_LEAVE|MANUAL|08:00+0-12:00+0:N",   // Hours on a sick-leave day.
-            "1|2026-12-10|SICK_LEAVE|OCR_REVIEWED|",              // Extra provenance data.
-            "1|2026-12-10|SICK_LEAVE|MANUAL| ",
-        )
-        forged.forEachIndexed { i, text ->
-            val payload = SyncPayload(SyncEntity.SCHEDULED_DAY, text)
-            assertNotNull(text, SyncCodecs.validationError(key("2026-12-10"), payload))
-            assertTrue(text, server.push(a.token, "A", listOf(PushRequest("A-f$i", key("2026-12-10"), ChangeOp.UPSERT, payload, null))).single() is PushResult.Rejected)
-        }
-        assertTrue(server.records("ana").isEmpty())
-        server.injectRaw("ana", key("2026-12-11"), SyncPayload(SyncEntity.SCHEDULED_DAY, "1|2026-12-11|SICK_LEAVE|MANUAL||gripe"), 1)
+        a.put(key("2026-12-10"), day("2026-12-10", "08:00-15:00")); a.sync()
+        a.put(key("2026-12-10"), day("2026-12-10", "09:00-15:00")) // Not sent yet.
+        a.forbid("2026-12-10")
+        a.put(key("2026-12-10"), sick("2026-12-10"))
+        assertTrue(a.replica.outbox.isEmpty())
         a.sync()
-        assertNull(a.day("2026-12-11")) // Quarantined, never applied or reinterpreted.
+        assertEquals("1|2026-12-10|WORK|MANUAL|08:00+0-15:00+0:N", server.records("ana").getValue(key("2026-12-10")).payload!!.text)
+    }
+
+    /** §8.5 test 2: an upsert based on the last known version, applied without a conflict. */
+    @Test fun t25_removingSickLeaveWithoutARemoteChangeIsANormalUpdate() {
+        val a = Device("ana", "A"); val b = Device("ana", "B")
+        a.put(key("2026-12-10"), day("2026-12-10", "08:00-15:00")); a.sync(); b.sync()
+        a.forbid("2026-12-10")
+        a.put(key("2026-12-10"), sick("2026-12-10")); a.sync()
+        a.allow("2026-12-10") // From here on the day is no longer sick leave.
+        a.put(key("2026-12-10"), kind("2026-12-10", DayKind.FREE))
+        assertEquals(1L, a.replica.outbox.single().baseVersion)
+        a.sync(); b.sync()
+        assertConverged(a, b)
+        assertEquals(kind("2026-12-10", DayKind.FREE), b.replica.records[key("2026-12-10")])
+        assertEquals(2L, server.records("ana").getValue(key("2026-12-10")).version)
+    }
+
+    @Test fun t25_goingBackToTheKnownVersionSendsNothing() {
+        val a = Device("ana", "A")
+        a.put(key("2026-12-10"), day("2026-12-10", "08:00-15:00")); a.sync()
+        a.put(key("2026-12-10"), sick("2026-12-10"))
+        a.put(key("2026-12-10"), day("2026-12-10", "08:00-15:00"))
+        assertTrue(a.replica.outbox.isEmpty())
+    }
+
+    /** §8.5 test 3, before or after pulling the other device's change: a normal VERSION conflict with both real versions. */
+    @Test fun t25_removingSickLeaveAfterARemoteChangeIsANormalConflict() {
+        for (pullFirst in listOf(false, true)) {
+            val a = Device("ana", "A-$pullFirst"); val b = Device("ana", "B-$pullFirst")
+            val date = if (pullFirst) "2026-12-11" else "2026-12-10"
+            a.put(key(date), day(date, "08:00-15:00")); a.sync(); b.sync()
+            a.forbid(date)
+            a.put(key(date), sick(date)); a.sync()
+            b.put(key(date), kind(date, DayKind.VACATION)); b.sync()
+            if (pullFirst) { a.sync(); assertEquals(kind(date, DayKind.VACATION).payload, a.hidden(date)!!.payload) }
+            a.allow(date)
+            a.put(key(date), kind(date, DayKind.FREE))
+            a.sync()
+            val conflict = a.replica.conflicts.getValue(key(date))
+            assertEquals("pullFirst=$pullFirst", ConflictKind.VERSION, conflict.kind)
+            assertEquals(kind(date, DayKind.FREE), conflict.local)
+            assertEquals(kind(date, DayKind.VACATION).payload, conflict.remote!!.payload)
+            assertEquals(kind(date, DayKind.VACATION).payload, server.records("ana").getValue(key(date)).payload) // Never overwritten silently.
+            assertEquals(ResolutionOutcome.KEPT_REMOTE, a.resolve(key(date), Resolution.KEEP_REMOTE).outcome)
+            a.sync(); b.sync()
+            assertConverged(a, b)
+        }
+    }
+
+    /** §8.5 test 4: kept as the account's version, the sick leave stays, no conflict; the UI reads [Replica.hidden]. */
+    @Test fun t25_aRemoteVersionOfASickLeaveDayWaitsWithoutAConflict() {
+        val a = Device("ana", "A"); val b = Device("ana", "B")
+        a.put(key("2026-12-10"), day("2026-12-10", "08:00-15:00")); a.sync(); b.sync()
+        a.forbid("2026-12-10")
+        a.put(key("2026-12-10"), sick("2026-12-10")); a.sync()
+        b.put(key("2026-12-10"), kind("2026-12-10", DayKind.VACATION)); b.sync()
+        assertEquals(SyncStatus.COMPLETED, a.sync().status)
+        assertEquals(DayKind.SICK_LEAVE, a.day("2026-12-10")!!.kind)
+        assertTrue(a.replica.conflicts.isEmpty())
+        assertEquals(2L, a.hidden("2026-12-10")!!.version)
+        assertEquals(1L, a.replica.known.getValue(key("2026-12-10")).version) // Removing the baja later cannot skip it.
+        a.sync()
+        assertEquals(2L, a.hidden("2026-12-10")!!.version) // Still waiting; not released while the baja stands.
+    }
+
+    @Test fun t25_deletingSickLeaveSendsNothingAndLetsTheAccountVersionShow() {
+        val a = Device("ana", "A"); val b = Device("ana", "B")
+        a.put(key("2026-12-10"), day("2026-12-10", "08:00-15:00")); a.sync(); b.sync()
+        a.forbid("2026-12-10")
+        a.put(key("2026-12-10"), sick("2026-12-10")); a.sync()
+        b.put(key("2026-12-10"), kind("2026-12-10", DayKind.VACATION)); b.sync()
+        a.sync() // The newer version waits under the baja.
+        assertEquals(EditKind.DELETED, a.put(key("2026-12-10"), null))
+        assertTrue(a.replica.outbox.isEmpty()) // §8.2: deleting a sick-leave day sends nothing.
+        a.sync()
+        assertEquals(kind("2026-12-10", DayKind.VACATION), a.replica.records[key("2026-12-10")])
+        assertTrue(a.replica.hidden.isEmpty() && a.replica.conflicts.isEmpty())
+        assertConverged(a, b)
+    }
+
+    /** §8.3: incoming records are validated against the effective local state, sick leave included. */
+    @Test fun t25_incomingRecordsAreValidatedAgainstTheLocalSickLeaveDays() {
+        val a = Device("ana", "A"); val b = Device("ana", "B")
+        a.forbid("2026-12-11")
+        a.put(key("2026-12-11"), sick("2026-12-11"))
+        // A night shift ending on a day without intervals is valid, as with a free day: applied, no conflict.
+        b.put(key("2026-12-10"), day("2026-12-10", "22:00-06:00")); b.sync()
+        a.sync()
+        assertTrue(a.replica.conflicts.isEmpty())
+        assertEquals(DayKind.WORK, a.day("2026-12-10")!!.kind)
+        assertEquals(DayKind.SICK_LEAVE, a.day("2026-12-11")!!.kind)
+    }
+
+    @Test fun t25_aChangeInFlightWhenTheDayBecomesSickLeaveNeverOpensAConflict() {
+        val a = Device("ana", "A"); val b = Device("ana", "B")
+        a.put(key("2026-12-10"), day("2026-12-10", "08:00-15:00")); a.sync(); b.sync()
+        a.put(key("2026-12-10"), kind("2026-12-10", DayKind.FREE))
+        server.failNext(FakeSyncServer.Failure.BEFORE_APPLY)
+        assertEquals(SyncStatus.INTERRUPTED, a.sync().status) // The change stays in flight.
+        b.put(key("2026-12-10"), kind("2026-12-10", DayKind.VACATION)); b.sync()
+        a.put(key("2026-12-10"), sick("2026-12-10"))
+        a.sync() // The resent in-flight change meets b's version.
+        assertTrue(a.replica.conflicts.isEmpty() && a.replica.outbox.isEmpty())
+        assertEquals(DayKind.SICK_LEAVE, a.day("2026-12-10")!!.kind)
+        assertEquals(kind("2026-12-10", DayKind.VACATION).payload, a.hidden("2026-12-10")!!.payload)
+    }
+
+    @Test fun t25_sickLeaveCannotEnterARequestOrComeBackFromTheServer() {
+        val a = Device("ana", "A")
+        val sickPayload = SyncPayload(SyncEntity.SCHEDULED_DAY, "1|2026-12-10|SICK_LEAVE|MANUAL|")
+        // A programming error, not a server-side rejection: the request cannot even be built.
+        assertThrows(IllegalArgumentException::class.java) { PushRequest("A-x", key("2026-12-10"), ChangeOp.UPSERT, sickPayload, null) }
+        assertThrows(IllegalArgumentException::class.java) { PendingChange("A-y", key("2026-12-10"), ChangeOp.UPSERT, sickPayload, null) }
+        assertNotNull(SyncCodecs.validationError(key("2026-12-10"), sickPayload))
+        server.injectRaw("ana", key("2026-12-11"), SyncPayload(SyncEntity.SCHEDULED_DAY, "1|2026-12-11|SICK_LEAVE|MANUAL|"), 1)
+        a.sync()
+        assertNull(a.day("2026-12-11")) // Quarantined, never applied as a shared day.
         assertTrue(key("2026-12-11") in a.replica.quarantine)
-        // Structural allowlist: the synchronized day model has no field that could hold medical information.
+        // Structural allowlist: the day model has no field that could hold medical information.
         assertEquals(setOf("day", "origin"), DayRecord::class.java.declaredFields.map { it.name }.filterNot { it.startsWith("$") }.toSet())
         assertEquals(setOf("date", "kind", "intervals"), PlannedDay::class.java.declaredFields.map { it.name }.filterNot { it.startsWith("$") }.toSet())
-        // A locally stored OCR_REVIEWED provenance is not synchronized for sick leave: the payload stays date + state.
-        assertEquals(sickPayloadText, SyncCodecs.encodeDay(DayRecord(PlannedDay(LocalDate.parse("2026-12-10"), DayKind.SICK_LEAVE, emptyList()), "OCR_REVIEWED")).payload.text)
+        // A locally stored provenance stays with the local-only day.
+        assertEquals("1|2026-12-10|SICK_LEAVE|OCR_REVIEWED|", SyncCodecs.encodeDay(DayRecord(PlannedDay(LocalDate.parse("2026-12-10"), DayKind.SICK_LEAVE, emptyList()), "OCR_REVIEWED")).payload.text)
     }
 
-    @Test fun t25_sickLeaveStaysInsideItsAccount() {
-        val ana = Device("ana", "A"); val bob = Device("bob", "B")
-        ana.put(key("2026-12-10"), sick("2026-12-10")); ana.sync()
-        bob.sync()
-        assertTrue(bob.replica.records.isEmpty())
-        assertTrue(server.records("bob").isEmpty())
-        assertEquals(SyncStatus.ACCOUNT_MISMATCH, ana.sync(transport = server.transport(bob.token)).status)
+    @Test fun t25_summariesCountSickLeaveFromTheLocalDays() {
+        val a = Device("ana", "A")
+        (14..16).forEach { a.put(key("2026-08-$it"), kind("2026-08-$it", DayKind.VACATION)) }
+        a.sync()
+        a.forbid("2026-08-15")
+        a.put(key("2026-08-15"), sick("2026-08-15")); a.sync()
+        val summary = ScheduleSummary.month((14..16).map { a.day("2026-08-$it")!! }, YearMonth.of(2026, 8))
+        assertEquals(2 to 1, summary.vacationDays to summary.sickDays)
     }
 
     @Test fun t26_vacationIsPreserved() {

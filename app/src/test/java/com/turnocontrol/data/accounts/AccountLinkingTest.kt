@@ -84,16 +84,19 @@ class AccountLinkingTest {
             remoteDays = listOf(work("2026-12-10", "08:00-16:00")))
         val guestBefore = guest.days()
         val plan = linker.preview(guest, session)
-        // 3 days + the guest's own profile (the placeholder its first save created; the account's local placeholder is ignored).
-        assertEquals(4, plan.count(LinkKind.IMPORT)); assertEquals(1, plan.count(LinkKind.KEEP_ACCOUNT)); assertTrue(plan.decisionsNeeded.isEmpty())
-        assertEquals(LinkOutcome.Applied(4, 0, 0), linker.apply(guest, session, a, plan.id, emptyMap(), false))
+        // 2 days + the guest's own profile (the placeholder its first save created; the account's local placeholder is
+        // ignored), and the sick-leave day apart: copied to this device only (D4-1, §8.4).
+        assertEquals(3, plan.count(LinkKind.IMPORT)); assertEquals(1, plan.count(LinkKind.LOCAL_ONLY))
+        assertEquals(1, plan.count(LinkKind.KEEP_ACCOUNT)); assertTrue(plan.decisionsNeeded.isEmpty())
+        assertEquals(LinkOutcome.Applied(4, 0, 0, localOnly = 1), linker.apply(guest, session, a, plan.id, emptyMap(), false))
         assertEquals(listOf(DayKind.WORK, DayKind.VACATION, DayKind.SICK_LEAVE, DayKind.WORK), session.database.days().map { it.kind })
         assertEquals(1, session.database.days().first().intervals.single().endDayOffset) // Overnight shift intact.
         assertEquals(guestBefore, guest.days()) // The guest data is never modified.
-        assertEquals(4, session.database.sync().outbox().size)
+        assertEquals(3, session.database.sync().outbox().size)
         SyncStore(session.database, gate).synchronize(server.transport(server.signIn(a.value)))
-        assertEquals(5, server.records(a.value).size)
-        assertEquals("1|2026-12-04|SICK_LEAVE|MANUAL|", server.records(a.value).getValue(dayKey("2026-12-04")).payload!!.text)
+        assertEquals(4, server.records(a.value).size)
+        assertFalse(dayKey("2026-12-04") in server.records(a.value))
+        assertTrue(server.received.none { it.key == dayKey("2026-12-04") })
     }
 
     @Test fun emptyGuestAndEmptyAccountLinkWithoutChanges() = runTest {
@@ -165,12 +168,12 @@ class AccountLinkingTest {
         assertTrue(session.database.days().isEmpty()) // Rolled back as a whole.
         assertTrue(linker.apply(guest, session, a, plan.id, emptyMap(), false) is LinkOutcome.Refused) // Must recover first.
         assertEquals(LinkRecovery.DISCARDED, linker.recover(session))
-        assertEquals(LinkOutcome.Applied(3, 0, 0), linker.apply(guest, session, a, plan.id, emptyMap(), false)) // 2 days + profile.
+        assertEquals(LinkOutcome.Applied(3, 0, 0, localOnly = 1), linker.apply(guest, session, a, plan.id, emptyMap(), false)) // 2 days + profile.
         assertEquals(LinkOutcome.AlreadyLinked, linker.apply(guest, session, a, plan.id, emptyMap(), false))
         val again = linker.preview(guest, session)
         assertEquals(3, again.count(LinkKind.ALREADY_IDENTICAL))
         assertEquals(LinkOutcome.Applied(0, 0, 0), linker.apply(guest, session, a, again.id, emptyMap(), false))
-        assertEquals(3, session.database.sync().outbox().size) // No duplicate records or operations.
+        assertEquals(2, session.database.sync().outbox().size) // No duplicate records or operations; the baja is never queued.
         assertEquals(2, session.database.days().size)
     }
 

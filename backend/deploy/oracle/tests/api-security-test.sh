@@ -92,7 +92,9 @@ check "user_id inyectado: lote rechazado"        "$(rpc "$A" sync_push "{\"p_dev
 rpc "$A" sync_push "$(mut "$(uuid)" 2026-12-03 '"1|2026-12-03|SICK_LEAVE|MANUAL|gripe"' null)" >/dev/null
 check "baja con texto médico: REJECTED"          "$(field 'd[0]["status"]')" REJECTED
 rpc "$A" sync_push "$(mut "$(uuid)" 2026-12-04 '"1|2026-12-04|SICK_LEAVE|MANUAL|"' null)" >/dev/null
-check "baja solo fecha y estado: APPLIED"        "$(field 'd[0]["status"]')" APPLIED
+check "baja solo fecha y estado: REJECTED (D4-1)" "$(field 'd[0]["status"]')" REJECTED
+rpc "$A" sync_push "$(mut "$(uuid)" 2026-12-04 '"1|2026-12-04|VACATION|MANUAL|"' null)" >/dev/null
+check "vacaciones en esa fecha: APPLIED"          "$(field 'd[0]["status"]')" APPLIED
 check "cursor negativo: 400"                     "$(rpc "$A" sync_pull '{"p_since":-1,"p_limit":10}')" 400
 check "lote vacío: 400"                          "$(rpc "$A" sync_push "{\"p_device_id\":\"$dev\",\"p_mutations\":[]}")" 400
 check "JSON malformado: 400"                     "$(rpc "$A" sync_push '{"p_device_id":')" 400

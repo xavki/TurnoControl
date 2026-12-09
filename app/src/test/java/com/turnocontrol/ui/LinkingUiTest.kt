@@ -59,7 +59,7 @@ class LinkingUiTest {
     }
     private fun model(backend: LinkingBackend) = LinkingViewModel(backend).also { store.put("l${System.nanoTime()}", it) }
     private fun conflictPlan(): LinkPlan {
-        val (key, guest) = shared("2026-12-10", DayKind.SICK_LEAVE)
+        val (key, guest) = shared("2026-12-10", DayKind.VACATION)
         val (_, accountValue) = shared("2026-12-10", DayKind.WORK, "22:00-06:00")
         val (importKey, importValue) = shared("2026-12-11", DayKind.VACATION)
         return LinkMergePlanner.plan(mapOf(key to guest, importKey to importValue), mapOf(key to accountValue),
@@ -120,8 +120,8 @@ class LinkingUiTest {
     }
 
     @Test fun recordsAreDescribedWithoutIdentifiersOrMedicalDetails() {
-        val (sickKey, sick) = shared("2026-12-10", DayKind.SICK_LEAVE)
-        assertEquals("10/12/2026 · Baja médica", describeRecord(sickKey, sick))
+        val (sickKey, sick) = shared("2026-12-10", DayKind.VACATION)
+        assertEquals("10/12/2026 · Vacaciones", describeRecord(sickKey, sick))
         val overtime = SyncCodecs.encodeDay(DayRecord(PlannedDay(LocalDate.parse("2026-12-12"), DayKind.WORK, listOf(
             ProvisionalInterval(java.time.LocalTime.of(22, 0), java.time.LocalTime.of(6, 0), 0, 1, isExtra = true)))))
         val text = describeRecord(SyncCodecs.dayKey(LocalDate.parse("2026-12-12")), overtime)
@@ -137,7 +137,7 @@ class LinkingUiTest {
         vm.state.first { it.phase == LinkingPhase.READY }
         val restoration = StateRestorationTester(compose)
         restoration.setContent { TurnoTheme(true) { LinkingScreen(vm, onClose = {}) } }
-        compose.onNodeWithText("Este dispositivo: 10/12/2026 · Baja médica").assertExists()
+        compose.onNodeWithText("Este dispositivo: 10/12/2026 · Vacaciones").assertExists()
         compose.onNodeWithText("Cuenta: 10/12/2026 · Trabajo · 22:00–06:00 (+1 día)", substring = true).assertExists()
         compose.onNodeWithTag("linking-confirm").assertIsNotEnabled().assertHeightIsAtLeast(48.dp)
         compose.onNodeWithText("Conservar datos de la cuenta").performScrollTo().performClick()
@@ -155,7 +155,7 @@ class LinkingUiTest {
         val build = { location: StorageLocation, guard: SessionGuard -> StorageDatabases.build(context, location, guard) { it.allowMainThreadQueries() }.also { opened += it } }
         val storage = AccountStorageCoordinator(layout, ActiveNamespaceStore(File(temporary.root, "nb")), SwitchJournal(File(temporary.root, "nb")), gate, build)
         val guest = storage.start()
-        ScheduleRepository(guest.database, gate).let { it.save(it.snapshot(), listOf(PlannedDay(LocalDate.parse("2026-12-01"), DayKind.SICK_LEAVE, emptyList()))) }
+        ScheduleRepository(guest.database, gate).let { it.save(it.snapshot(), listOf(PlannedDay(LocalDate.parse("2026-12-01"), DayKind.VACATION, emptyList()))) }
         val session = (storage.switchTo(StorageNamespace.forAccount(account), account) as SwitchOutcome.Switched).session
         val guestReader = build(layout.locate(StorageNamespace.Guest), SessionGuard())
         val before = ScheduleRepository(guestReader).snapshot().map { it.planned() }
@@ -168,7 +168,7 @@ class LinkingUiTest {
         val done = vm.state.first { it.phase == LinkingPhase.COMPLETED || it.phase == LinkingPhase.FAILED || it.phase == LinkingPhase.RECOVERY }
         assertEquals(done.message, LinkingPhase.COMPLETED, done.phase)
         assertTrue(switchDuringLinking is SwitchOutcome.Busy)
-        assertEquals(listOf(DayKind.SICK_LEAVE), ScheduleRepository(session.database).snapshot().map { it.planned().kind })
+        assertEquals(listOf(DayKind.VACATION), ScheduleRepository(session.database).snapshot().map { it.planned().kind })
         assertEquals(before, ScheduleRepository(guestReader).snapshot().map { it.planned() }) // Guest data intact.
         // Repeating from a recreated screen never replays: a new preview shows everything already identical.
         val again = model(AccountLinkingBackend(guestReader, session, account, AccountLinker(gate)))

@@ -130,4 +130,27 @@ class BackendIntegrationTest {
             provider.signIn(SignInRequest.Email(prop("cEmail")!!, prop("cPassword")!!.toCharArray())))
         assertEquals(RefreshResult.Rejected(ExpiryReason.REVOKED), provider.refresh(session))
     }
+    /** §8.5 test 5 through the real stack: the server refuses a sick-leave day and stores nothing (migration 20261209). */
+    @Test fun theServerRefusesSickLeave() = runBlocking {
+        val sync = transport(signIn("a"))
+        val date = freshDate()
+        val raw = object : com.turnocontrol.domain.sync.SyncTransport by sync {}
+        // The app cannot even build such a request (D4-1); bypass the guard with a raw RPC as a forged client would.
+        val body = kotlinx.serialization.json.buildJsonObject {
+            put("p_device_id", kotlinx.serialization.json.JsonPrimitive(device))
+            put("p_mutations", kotlinx.serialization.json.buildJsonArray { add(kotlinx.serialization.json.buildJsonObject {
+                put("operation_id", kotlinx.serialization.json.JsonPrimitive(UUID.randomUUID().toString()))
+                put("entity", kotlinx.serialization.json.JsonPrimitive("SCHEDULED_DAY")); put("key", kotlinx.serialization.json.JsonPrimitive(date))
+                put("op", kotlinx.serialization.json.JsonPrimitive("UPSERT")); put("payload", kotlinx.serialization.json.JsonPrimitive("1|$date|SICK_LEAVE|MANUAL|"))
+                put("base_version", kotlinx.serialization.json.JsonNull); put("data_format", kotlinx.serialization.json.JsonPrimitive(1))
+            }) })
+        }
+        val session = signIn("a")
+        val reply = http.send(BackendHttp.request(config, "/rest/v1/rpc/sync_push", session.tokens.accessToken).post(BackendHttp.body(body)).build())
+        assertEquals(200, reply.status)
+        assertEquals("REJECTED", (reply.body as kotlinx.serialization.json.JsonArray)[0].let { (it as kotlinx.serialization.json.JsonObject).string("status") })
+        var cursor = 0L; val keys = mutableListOf<String>()
+        do { val page = raw.pull(cursor, 1000); keys += page.changes.map { it.key.key }; cursor = page.nextCursor } while (page.hasMore)
+        assertFalse(date in keys)
+    }
 }

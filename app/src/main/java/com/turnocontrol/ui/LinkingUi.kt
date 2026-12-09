@@ -147,9 +147,9 @@ fun describeRecord(key: RecordKey, record: LocalRecord?): String {
                     "$date · Trabajo · ${day.rangeText()}$extra"
                 }
             }
-            SyncEntity.PAY_RULE -> SyncCodecs.decodeRate(key, (record as LocalRecord.Shared).payload).let { "Tarifa ${rateLabels[it.type] ?: "base EUR/h"} desde ${it.validFrom}: ${it.amount.toPlainString()} ${it.currency}" }
-            SyncEntity.PROFILE -> SyncCodecs.decodeProfile(key, (record as LocalRecord.Shared).payload).let { "Perfil: ${it.displayName}" }
-            SyncEntity.CONTRACT -> SyncCodecs.decodeContract(key, (record as LocalRecord.Shared).payload).let { "Contrato ${if (it.type == "FULL") "completo" else "parcial"} desde ${it.validFrom}" }
+            SyncEntity.PAY_RULE -> SyncCodecs.decodeRate(key, record.payload).let { "Tarifa ${rateLabels[it.type] ?: "base EUR/h"} desde ${it.validFrom}: ${it.amount.toPlainString()} ${it.currency}" }
+            SyncEntity.PROFILE -> SyncCodecs.decodeProfile(key, record.payload).let { "Perfil: ${it.displayName}" }
+            SyncEntity.CONTRACT -> SyncCodecs.decodeContract(key, record.payload).let { "Contrato ${if (it.type == "FULL") "completo" else "parcial"} desde ${it.validFrom}" }
             SyncEntity.PAYSLIP -> "Nómina de ${key.key}"
         }
     }.getOrElse { "Dato que esta versión no puede mostrar" }

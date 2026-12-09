@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Data-integrity round trip against a running STAGING / validation stack, with synthetic accounts and synthetic days:
-# normal, split, overnight and overtime shifts, vacation, free day and sick leave (date + SICK_LEAVE only). Checks that
+# normal, split, overnight and overtime shifts, vacation and free day (sick leave is refused: D4-1, 0.4.0). Checks that
 # every accepted payload comes back byte-identical, that invalid days are rejected, that conflicts and tombstones behave,
 # and that two accounts writing the SAME keys with different content stay completely isolated.
 #   usage: TURNO_TEST_BASE=http://127.0.0.1:18080 TURNO_TEST_ANON_KEY=... tests/data-integrity-test.sh
@@ -39,11 +39,11 @@ declare -A DAYS=(
   [2027-03-04]='1|2027-03-04|WORK|MANUAL|08:00+0-16:00+0:N,16:00+0-19:30+0:E'
   [2027-03-05]='1|2027-03-05|VACATION|MANUAL|'
   [2027-03-06]='1|2027-03-06|FREE|MANUAL|'
-  [2027-03-07]='1|2027-03-07|SICK_LEAVE|MANUAL|'
+  [2027-03-07]='1|2027-03-07|VACATION|OCR_REVIEWED|'
   [2027-03-08]='1|2027-03-08|WORK|OCR_REVIEWED|07:00+0-15:00+0:N'
 )
 declare -A LABEL=([2027-03-01]="turno normal" [2027-03-02]="turno partido" [2027-03-03]="turno nocturno (cruza medianoche)" [2027-03-04]="horas extra"
-  [2027-03-05]="vacaciones" [2027-03-06]="día libre" [2027-03-07]="baja (solo fecha y estado)" [2027-03-08]="turno revisado por OCR")
+  [2027-03-05]="vacaciones" [2027-03-06]="día libre" [2027-03-07]="vacaciones revisadas por OCR" [2027-03-08]="turno revisado por OCR")
 for k in $(printf '%s\n' "${!DAYS[@]}" | sort); do
   check "A: ${LABEL[$k]} aceptado" "$(push "$A" "$k" "${DAYS[$k]}")" APPLIED
 done
@@ -55,6 +55,7 @@ done
 # ---------- Invalid days must be rejected (and never stored)
 declare -A BAD=(
   [2027-04-01]='1|2027-04-01|SICK_LEAVE|MANUAL|gripe'
+  [2027-04-09]='1|2027-04-09|SICK_LEAVE|MANUAL|'
   [2027-04-02]='1|2027-04-02|SICK_LEAVE|OCR_REVIEWED|'
   [2027-04-03]='1|2027-04-03|WORK|MANUAL|08:00+0-14:00+0:N,13:00+0-18:00+0:N'
   [2027-04-04]='1|2027-04-04|WORK|MANUAL|00:00+0-23:00+0:N,23:00+0-02:00+1:E'
@@ -64,7 +65,7 @@ declare -A BAD=(
   [2027-04-08]='1|2027-04-08|HOLIDAY|MANUAL|'
 )
 declare -A BLABEL=([2027-04-01]="baja con texto médico" [2027-04-02]="baja con origen OCR" [2027-04-03]="intervalos solapados" [2027-04-04]="más de 24 h"
-  [2027-04-05]="fecha del contenido distinta de la clave" [2027-04-06]="vacaciones con intervalos" [2027-04-07]="trabajo sin intervalos" [2027-04-08]="tipo de día desconocido")
+  [2027-04-05]="fecha del contenido distinta de la clave" [2027-04-06]="vacaciones con intervalos" [2027-04-07]="trabajo sin intervalos" [2027-04-08]="tipo de día desconocido" [2027-04-09]="baja médica (D4-1)")
 for k in $(printf '%s\n' "${!BAD[@]}" | sort); do
   check "A: ${BLABEL[$k]} rechazado" "$(push "$A" "$k" "${BAD[$k]}")" REJECTED
 done
@@ -88,9 +89,9 @@ for k in 2027-03-01 2027-03-03 2027-03-07; do
 done
 pull "$B"
 check "B: ve exactamente sus 3 días, ninguno de A" "$(field "sorted((c['key'], c['payload']) for c in d['changes'])")" "[('2027-03-01', '1|2027-03-01|FREE|MANUAL|'), ('2027-03-03', '1|2027-03-03|FREE|MANUAL|'), ('2027-03-07', '1|2027-03-07|FREE|MANUAL|')]"
-check "B: no ve la baja de A" "$(field "any('SICK_LEAVE' in (c['payload'] or '') for c in d['changes'])")" False
+check "B: no ve las vacaciones de A" "$(field "any('VACATION' in (c['payload'] or '') for c in d['changes'])")" False
 pull "$A"
-check "A: sus días no cambiaron por las escrituras de B" "$(field "[next(c['payload'] for c in d['changes'] if c['key'] == k) for k in ('2027-03-01','2027-03-03','2027-03-07')]")" "['1|2027-03-01|WORK|MANUAL|08:00+0-15:00+0:N', '1|2027-03-03|WORK|MANUAL|22:00+0-06:00+1:N', '1|2027-03-07|SICK_LEAVE|MANUAL|']"
+check "A: sus días no cambiaron por las escrituras de B" "$(field "[next(c['payload'] for c in d['changes'] if c['key'] == k) for k in ('2027-03-01','2027-03-03','2027-03-07')]")" "['1|2027-03-01|WORK|MANUAL|08:00+0-15:00+0:N', '1|2027-03-03|WORK|MANUAL|22:00+0-06:00+1:N', '1|2027-03-07|VACATION|OCR_REVIEWED|']"
 check "A: seq estrictamente creciente" "$(field "(lambda s: s == sorted(set(s)))([c['seq'] for c in d['changes']])")" True
 # Cursor pagination over A's changes, page size 3: pages concatenate to the full list with no gaps or repeats.
 pull "$A"; full=$(field "[c['seq'] for c in d['changes']]")

@@ -24,7 +24,7 @@ insert into test.cursor_store select 'c0', (public.sync_pull(0, 1000)->>'next_cu
 select test.pushr('d2000000-0000-4000-8000-000000000002', 'f2000000-0000-4000-8000-000000000001', '2027-10-01', 'UPSERT', '1|2027-10-01|VACATION|MANUAL|', 1);
 select test.pushr('d2000000-0000-4000-8000-000000000002', 'f2000000-0000-4000-8000-000000000002', '2027-10-02', 'DELETE', null, 1);
 select test.pushr('d2000000-0000-4000-8000-000000000002', 'f2000000-0000-4000-8000-000000000003', '2027-10-03', 'DELETE', null, 1);
-select test.pushr('d2000000-0000-4000-8000-000000000002', 'f2000000-0000-4000-8000-000000000004', '2027-10-03', 'UPSERT', '1|2027-10-03|SICK_LEAVE|MANUAL|', 2);
+select test.pushr('d2000000-0000-4000-8000-000000000002', 'f2000000-0000-4000-8000-000000000004', '2027-10-03', 'UPSERT', '1|2027-10-03|VACATION|MANUAL|', 2);
 select test.pushr('d2000000-0000-4000-8000-000000000002', 'f2000000-0000-4000-8000-000000000005', '2027-10-04', 'UPSERT', '1|2027-10-04|FREE|MANUAL|', null);
 -- S writes too (stays recent).
 select test.claims('00000000-0000-4000-8000-0000000000f2', '5e550000-0000-4000-8000-0000000000f2', 5);
@@ -91,7 +91,7 @@ insert into back select public.sync_pull((select value from test.cursor_store wh
 select test.ok((select jsonb_array_length(page->'changes') = 4 from back), 'offline: el dispositivo recibe los 4 cambios posteriores a su cursor');
 select test.ok((select count(*) = 1 from back, jsonb_array_elements(page->'changes') c where c->>'key' = '2027-10-01' and c->>'payload' = '1|2027-10-01|VACATION|MANUAL|'), 'offline: recibe la edición de X');
 select test.ok((select count(*) = 1 from back, jsonb_array_elements(page->'changes') c where c->>'key' = '2027-10-02' and (c->>'deleted')::boolean and c->'payload' = 'null'::jsonb), 'offline: recibe la lápida de Y (no se pierde el borrado)');
-select test.ok((select count(*) = 1 from back, jsonb_array_elements(page->'changes') c where c->>'key' = '2027-10-03' and c->>'payload' = '1|2027-10-03|SICK_LEAVE|MANUAL|' and (c->>'version')::int = 3), 'offline: recibe Z recreado (versión 3, solo fecha y estado)');
+select test.ok((select count(*) = 1 from back, jsonb_array_elements(page->'changes') c where c->>'key' = '2027-10-03' and c->>'payload' = '1|2027-10-03|VACATION|MANUAL|' and (c->>'version')::int = 3), 'offline: recibe Z recreado (versión 3)');
 select test.ok((select count(*) = 1 from back, jsonb_array_elements(page->'changes') c where c->>'key' = '2027-10-04'), 'offline: recibe W, creado mientras estaba desconectado');
 -- Its stale outbox (written at c0) must never resurrect or overwrite.
 select test.ok(test.pushr('d1000000-0000-4000-8000-000000000001', 'f1000000-0000-4000-8000-000000000010', '2027-10-02', 'UPSERT', '1|2027-10-02|WORK|MANUAL|09:00+0-17:00+0:N', 1) = 'CONFLICT', 'offline: editar Y (borrado) con base antigua = CONFLICT, sin resurrección');

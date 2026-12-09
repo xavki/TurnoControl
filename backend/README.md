@@ -9,7 +9,8 @@
 | `supabase/migrations/20261124000000_hosting_privileges.sql` | Solo revoca: anula los privilegios por defecto de la imagen de Supabase, que darían EXECUTE de las RPC a `anon` y `service_role` |
 | `supabase/tests/00_local_auth_shim.sql` | **Solo para pruebas:** reproduce los roles de Supabase (`anon`, `authenticated`, `service_role`, `authenticator`) y `auth.uid()`. En Supabase alojado ya existen, y además la pasarela verifica la firma del JWT, algo que esta imitación **no** hace |
 | `supabase/tests/05_gotrue_auth_uid.sql` | **Solo para pruebas con la imagen de Supabase:** instala el `auth.uid()` que en una pila real crean las migraciones de GoTrue |
-| `supabase/tests/10_sync_security_test.sql` | 75 comprobaciones: RLS, anónimos, sesiones inválidas o caducadas, propietario falsificado, escrituras y borrados directos, idempotencia, conflictos, lápidas, paginación, atomicidad, transacciones interrumpidas, privacidad de las bajas, inyección SQL y borrado de cuenta |
+| `supabase/migrations/20261209000000_sick_leave_local_only.sql` | 0.4.0 (D4-1): `day_error` rechaza cualquier baja médica y se purgan las que hubiera; la baja nunca sale del dispositivo |
+| `supabase/tests/10_sync_security_test.sql` | 78 comprobaciones: RLS, anónimos, sesiones inválidas o caducadas, propietario falsificado, escrituras y borrados directos, idempotencia, conflictos, lápidas, paginación, atomicidad, transacciones interrumpidas, rechazo de las bajas (D4-1), inyección SQL y borrado de cuenta |
 | `scripts/run-local-tests.sh` | Ejecuta todo y añade una prueba de concurrencia con dos sesiones simultáneas |
 
 ## Ejecutar las pruebas
@@ -28,7 +29,7 @@ Qué hace el script:
 Salida esperada:
 
 ```
-RESULTADO: 75 superadas, 0 fallidas
+RESULTADO: 78 superadas, 0 fallidas
 CONCURRENCIA: superada (una aplicada, una en conflicto, un solo registro)
 ```
 

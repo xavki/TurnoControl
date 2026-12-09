@@ -32,6 +32,8 @@ class FakeSyncServer(private val today: () -> LocalDate) {
     private var issued = 0
     /** Every request body the server ever received, for leakage assertions. */
     val received = mutableListOf<PushRequest>()
+    /** (device id, key) pairs that must never reach the server (a device's sick-leave dates, D4-1): contact fails at once. */
+    val forbidden = mutableSetOf<Pair<String, RecordKey>>()
 
     fun signIn(accountId: String): String = "session-${++issued}".also { sessions[it] = accountId }
     fun revoke(token: String) { sessions.remove(token) }
@@ -52,6 +54,7 @@ class FakeSyncServer(private val today: () -> LocalDate) {
         val owner = sessions[token] ?: throw SyncUnauthorizedException()
         if (claimedOwner != null && claimedOwner != owner) throw SyncForbiddenException()
         require(deviceId.isNotBlank() && changes.size <= 100)
+        changes.firstOrNull { (deviceId to it.key) in forbidden }?.let { throw AssertionError("El servidor ha recibido ${it.key}, que debía quedarse en el dispositivo.") }
         if (failures.firstOrNull() == Failure.BEFORE_APPLY) { failures.removeFirst(); throw SyncTransportException("Conexión cortada antes de aplicar.") }
         received += changes
         val account = accounts.getOrPut(owner) { Account() }

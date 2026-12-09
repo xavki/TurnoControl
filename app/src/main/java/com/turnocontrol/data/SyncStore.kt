@@ -60,7 +60,7 @@ internal object SyncRecords {
      */
     suspend fun apply(db: TurnoDatabase, key: RecordKey, value: LocalRecord?): Boolean {
         if (key.entity !in storedEntities) return false
-        val payload = (value as LocalRecord.Shared?)?.payload
+        val payload = value?.payload
         val schedule = db.schedule(); val configuration = db.configuration()
         suspend fun ensureProfile(): Profile = schedule.profile() ?: Profile(displayName = "Mi calendario", alias = "", zoneId = ZoneId.systemDefault().id).also { schedule.insertProfile(it) }
         when (key.entity) {
@@ -89,12 +89,11 @@ internal object SyncRecords {
             }
             SyncEntity.SCHEDULED_DAY -> {
                 val existing = schedule.day(key.key)
-                if (payload == null) { existing?.let { schedule.deleteDay(it.id) } } else {
-                    val record = SyncCodecs.decodeDay(key, payload)
+                if (value == null) { existing?.let { schedule.deleteDay(it.id) } } else {
+                    // A local-only day (sick leave) is written by linking and restore review only, never from the server.
+                    val record = SyncCodecs.localDay(key, value)
                     val zone = existing?.zoneId ?: ensureProfile().zoneId
-                    // Sick leave carries no origin in the payload: an existing local provenance is kept.
-                    val origin = if (record.day.kind == com.turnocontrol.domain.DayKind.SICK_LEAVE && existing?.kind == "SICK_LEAVE") existing.origin else record.origin
-                    val row = ScheduledDay(id = existing?.id ?: 0, date = key.key, kind = record.day.kind.name, zoneId = zone, origin = origin, revision = (existing?.revision ?: 0) + 1)
+                    val row = ScheduledDay(id = existing?.id ?: 0, date = key.key, kind = record.day.kind.name, zoneId = zone, origin = record.origin, revision = (existing?.revision ?: 0) + 1)
                     val id = if (existing == null) schedule.insertDay(row) else { schedule.updateDay(row); row.id }
                     schedule.clearIntervals(id)
                     schedule.insertIntervals(record.day.intervals.mapIndexed { i, it ->
@@ -117,7 +116,8 @@ internal object SyncRecords {
 internal object SyncCapture {
     suspend fun isLinked(db: TurnoDatabase) = db.sync().state()?.accountId != null
 
-    suspend fun record(db: TurnoDatabase, changes: Map<RecordKey, LocalRecord?>) {
+    /** [previous]: local content before the edit, where known (deleting a local-only day sends nothing). */
+    suspend fun record(db: TurnoDatabase, changes: Map<RecordKey, LocalRecord?>, previous: Map<RecordKey, LocalRecord?> = emptyMap()) {
         if (changes.isEmpty()) return
         val dao = db.sync()
         val state = dao.state()?.takeIf { it.accountId != null } ?: return
@@ -127,7 +127,7 @@ internal object SyncCapture {
             val known = dao.recordState(key.entity.name, key.key)?.let { key to it.known(key) }
             val partial = Replica(state.accountId!!, state.deviceId, known = listOfNotNull(known).toMap(),
                 outbox = dao.outboxFor(key.entity.name, key.key).map { it.change() }, nextOperation = next)
-            val staged = SyncEngine.stageChange(partial, key, value, OperationIds.Random)
+            val staged = SyncEngine.stageChange(partial, key, value, OperationIds.Random, previous[key])
             dao.deletePendingFor(key.entity.name, key.key)
             dao.insertOutbox(staged.outbox.filter { it.state == ChangeState.PENDING }.map { it.row() })
             next = staged.nextOperation
@@ -160,6 +160,11 @@ class SyncStore(private val db: TurnoDatabase, private val gate: com.turnocontro
     companion object {
         /** Reason of a valid record this schema cannot store yet; it is restored as-is once the schema can. */
         const val PARKED = "Este dispositivo todavía no puede guardar este dato."
+        /**
+         * Reason of a newer account version waiting under a local-only day (§8.3, [Replica.hidden]). Stored in the
+         * quarantine table, which already holds every remote field: no schema change (0.4.0 installs over 0.3.0).
+         */
+        const val HIDDEN = "Tu cuenta tiene otra versión de este día."
     }
 
     private data class Loaded(val replica: Replica, val state: SyncState, val replayable: Set<RecordKey>, val reasons: Map<RecordKey, String>)
@@ -184,20 +189,21 @@ class SyncStore(private val db: TurnoDatabase, private val gate: com.turnocontro
     private suspend fun loadInTransaction(): Loaded {
         val dao = db.sync()
         val state = ensureState()
-        val quarantine = dao.quarantine()
+        val (hiddenRows, quarantine) = dao.quarantine().partition { it.reason == HIDDEN }
         val replica = Replica(
             accountId = state.accountId.orEmpty(), deviceId = state.deviceId, records = SyncRecords.all(db),
             known = dao.recordStates().associate { r -> RecordKey(SyncEntity.valueOf(r.entity), r.recordKey).let { it to r.known(it) } },
             outbox = dao.outbox().map { it.change() }, cursor = state.cursor,
             conflicts = dao.conflicts().associate { c ->
                 val key = RecordKey(SyncEntity.valueOf(c.entity), c.recordKey)
-                key to SyncConflict(key, ConflictKind.valueOf(c.kind), c.localPayload?.let { LocalRecord.Shared(SyncPayload(key.entity, it)) },
+                key to SyncConflict(key, ConflictKind.valueOf(c.kind), c.localPayload?.let { SyncCodecs.localRecord(key, it) },
                     c.remoteVersion?.let { RemoteRecord(key, it, c.remoteSeq!!, c.remoteDeleted!!, c.remoteDataFormat!!, c.remotePayload?.let { p -> SyncPayload(key.entity, p) }, c.remoteOperationId!!) }, c.detail)
             },
             quarantine = quarantine.associate { q -> RecordKey(SyncEntity.valueOf(q.entity), q.recordKey).let { it to q.remote(it) } },
             recovered = dao.recovered().map { r -> RecordKey(SyncEntity.valueOf(r.entity), r.recordKey).let {
-                RecoveredVersion(it, RecoverySource.valueOf(r.source), r.payload?.let { p -> LocalRecord.Shared(SyncPayload(it.entity, p)) }, LocalDate.parse(r.discardedOn)) } },
+                RecoveredVersion(it, RecoverySource.valueOf(r.source), r.payload?.let { p -> SyncCodecs.localRecord(it, p) }, LocalDate.parse(r.discardedOn)) } },
             nextOperation = state.nextOperation,
+            hidden = hiddenRows.associate { q -> RecordKey(SyncEntity.valueOf(q.entity), q.recordKey).let { it to q.remote(it) } },
         )
         // Re-evaluated once per build: only rows judged by an older payload format or schema.
         val replayable = quarantine.filter { it.evaluatedFormat < SYNC_DATA_FORMAT || it.evaluatedSchema < DataFormat.ROOM_SCHEMA_VERSION }
@@ -250,22 +256,24 @@ class SyncStore(private val db: TurnoDatabase, private val gate: com.turnocontro
             val value = after.records[key]
             if (!SyncRecords.apply(db, key, value)) {
                 val known = after.known[key]
-                parked[key] = SyncQuarantine(key.entity.name, key.key, known?.version ?: 0, 0, value == null, SYNC_DATA_FORMAT, (value as LocalRecord.Shared?)?.payload?.text,
+                parked[key] = SyncQuarantine(key.entity.name, key.key, known?.version ?: 0, 0, value == null, SYNC_DATA_FORMAT, value?.payload?.text,
                     "", PARKED, SYNC_DATA_FORMAT, DataFormat.ROOM_SCHEMA_VERSION)
             }
         }
         dao.deleteRecordStates(); dao.insertRecordStates(after.known.map { (k, v) -> SyncRecordState(k.entity.name, k.key, v.version, v.deleted, v.payload?.text) })
         dao.deleteOutbox(); dao.insertOutbox(after.outbox.map { it.row() })
         dao.deleteConflicts(); dao.insertConflicts(after.conflicts.values.map { c ->
-            SyncConflictRow(c.key.entity.name, c.key.key, c.kind.name, (c.local as LocalRecord.Shared?)?.payload?.text, c.remote?.version, c.remote?.seq, c.remote?.deleted,
+            SyncConflictRow(c.key.entity.name, c.key.key, c.kind.name, c.local?.payload?.text, c.remote?.version, c.remote?.seq, c.remote?.deleted,
                 c.remote?.dataFormat, c.remote?.payload?.text, c.remote?.operationId, c.detail)
         })
         dao.deleteQuarantine(); dao.insertQuarantine(after.quarantine.map { (k, r) ->
             SyncQuarantine(k.entity.name, k.key, r.version, r.seq, r.deleted, r.dataFormat, r.payload?.text, r.operationId,
-                loaded.reasons[k] ?: "Formato no admitido o datos no válidos.", SYNC_DATA_FORMAT, DataFormat.ROOM_SCHEMA_VERSION)
-        } + parked.filterKeys { it !in after.quarantine }.values)
+                loaded.reasons[k]?.takeIf { it != HIDDEN } ?: "Formato no admitido o datos no válidos.", SYNC_DATA_FORMAT, DataFormat.ROOM_SCHEMA_VERSION)
+        } + parked.filterKeys { it !in after.quarantine }.values + after.hidden.filterKeys { it !in after.quarantine && it !in parked }.map { (k, r) ->
+            SyncQuarantine(k.entity.name, k.key, r.version, r.seq, r.deleted, r.dataFormat, r.payload?.text, r.operationId, HIDDEN, SYNC_DATA_FORMAT, DataFormat.ROOM_SCHEMA_VERSION)
+        })
         dao.deleteRecovered(); dao.insertRecovered(after.recovered.map { r ->
-            SyncRecovered(entity = r.key.entity.name, recordKey = r.key.key, source = r.source.name, payload = (r.content as LocalRecord.Shared?)?.payload?.text, discardedOn = r.discardedOn.toString())
+            SyncRecovered(entity = r.key.entity.name, recordKey = r.key.key, source = r.source.name, payload = r.content?.payload?.text, discardedOn = r.discardedOn.toString())
         })
         dao.updateState(loaded.state.copy(cursor = after.cursor, nextOperation = after.nextOperation))
     }
@@ -280,7 +288,8 @@ class SyncStore(private val db: TurnoDatabase, private val gate: com.turnocontro
         if (state.restoreReviewRequired) return@withContext SyncResult(load(), SyncStatus.REVIEW_REQUIRED, "Revisa los datos restaurados antes de sincronizar.")
         val owner = try { transport.accountId } catch (e: SyncUnauthorizedException) { return@withContext SyncResult(load(), SyncStatus.AUTH_REQUIRED, e.message) }
         if (owner != state.accountId) return@withContext SyncResult(load(), SyncStatus.ACCOUNT_MISMATCH, "La sesión pertenece a otra cuenta.")
-        step { it to Unit } // Local quarantine re-evaluation, if due.
+        // Local quarantine re-evaluation, if due, and hidden versions whose local-only day is gone (before any push).
+        step { SyncEngine.releaseHidden(it) to Unit }
         val status = try {
             while (true) {
                 val sent = step { replica -> SyncEngine.prepareBatch(replica, batchSize) }
@@ -302,6 +311,10 @@ class SyncStore(private val db: TurnoDatabase, private val gate: com.turnocontro
     suspend fun resolve(key: RecordKey, resolution: Resolution, today: LocalDate): ResolutionResult = gate.operation("sync") {
         step { replica -> SyncEngine.resolve(replica, key, resolution, today, OperationIds.Random).let { it.replica to it } }
     }
+
+    /** Days whose account version differs from the local-only day shown here (§8.3: "Tu cuenta tiene otra versión"). */
+    suspend fun hiddenDays(): Set<LocalDate> = db.sync().quarantine()
+        .filter { it.reason == HIDDEN && it.entity == SyncEntity.SCHEDULED_DAY.name }.map { LocalDate.parse(it.recordKey) }.toSet()
 
     /** Re-evaluates quarantined records once after an update; still unsupported ones stay quarantined. */
     suspend fun replayQuarantine(): Replica {

@@ -161,7 +161,7 @@ En el servidor: `GOTRUE_SESSIONS_INACTIVITY_TIMEOUT=2160h` (`TURNO_SESSIONS_INAC
   - Si la llamada falla, no se borra nada local.
 - Los datos de invitado nunca se modifican ni se borran por ninguna de estas operaciones **[V]**.
 
-## 8. Bajas médicas solo en el dispositivo (D4-1) [P]
+## 8. Bajas médicas solo en el dispositivo (D4-1) [V en dominio, datos y servidor; UI en §17]
 ### 8.1 Modelo
 - `LocalRecord` gana una variante `LocalOnly(day)`. Un día con `kind = SICK_LEAVE` es siempre `LocalOnly`.
 - `SyncCodecs` deja de poder codificar `SICK_LEAVE` en un payload sincronizable: es un error de programación, con test.
@@ -180,9 +180,9 @@ En el servidor: `GOTRUE_SESSIONS_INACTIVITY_TIMEOUT=2160h` (`TURNO_SESSIONS_INAC
 - El Resumen de ese dispositivo indica, si el periodo tiene alguna baja con versión distinta en la cuenta, que los totales pueden no coincidir con otros dispositivos.
 
 ### 8.3 Cambios que llegan del servidor para una fecha con baja local
-- Se guardan como versión conocida (`known`) y **no sustituyen** la baja: no hay conflicto.
+- **No sustituyen** la baja y no hay conflicto. **Desviación respecto al diseño (2026-12-09):** no se guardan en `known`, sino aparte (`Replica.hidden`, persistido en `SyncQuarantine` con su propio motivo, sin cambiar el esquema de Room). Si se guardaran en `known`, al quitar la baja el `UPSERT` llevaría esa versión como base y **sobrescribiría en silencio** el cambio del otro dispositivo, contra la regla del motor y contra el test 3 de §8.5. Así, en cuanto la fecha deja de ser baja, esas versiones pasan por el camino normal de entrada al empezar la siguiente sincronización: si el usuario puso otro valor, conflicto VERSION; si borró el día, aparece la versión de la cuenta.
 - En la UI, el día muestra la baja y un aviso discreto: «Tu cuenta tiene otra versión de este día».
-- `SyncRules` valida el **estado efectivo** del dispositivo (bajas locales incluidas). Un turno nocturno remoto del día anterior que invada una baja produce un conflicto INVARIANT en **ese día anterior**, igual que hoy con cualquier solape.
+- `SyncRules` valida el **estado efectivo** del dispositivo (bajas locales incluidas). **Matiz verificado:** el validador del calendario solo rechaza intervalos solapados; un día de baja no tiene intervalos, así que un turno nocturno del día anterior que termina en la baja es válido (igual que si terminara en un día libre) y se aplica sin conflicto. Un solape real sigue dando INVARIANT.
 
 ### 8.4 Otros flujos
 - **Primera vinculación:** las bajas del invitado se copian a la base de la cuenta como `LocalOnly` (nunca `IMPORT` al servidor). La vista previa las cuenta aparte: «N bajas se quedan solo en este dispositivo».
@@ -199,7 +199,7 @@ Con dos dispositivos simulados (`FakeSyncServer`), comprobando en todos que ning
 5. **Rechazo en el servidor:** un test SQL comprueba que `sync_push` rechaza un día `SICK_LEAVE` (sin escribir nada) tras la migración de §11.
 6. Primera vinculación y restauración con bajas (§8.4 y §9): se quedan locales y la vista previa las cuenta aparte.
 
-## 9. Revisión tras restaurar (`REVIEW_REQUIRED`, D4-10) [P]
+## 9. Revisión tras restaurar (`REVIEW_REQUIRED`, D4-10) [V en datos: `data/RestoreReview.kt`; UI en §17]
 Al restaurar una copia en una base vinculada (`restoreReviewRequired = true`), la sincronización se detiene. Para reanudarla:
 1. Se descarga el estado del servidor (pull completo).
 2. `LinkMergePlanner` compara **lo restaurado** (en el papel de «invitado») con **el servidor** (en el de «cuenta»).
@@ -262,7 +262,7 @@ Hasta entonces, el cliente HTTP se compila y se prueba en la JVM, pero producci�
 | 2 | Puerta de privacidad de red (§10) | Las condiciones 1–4 de §10 cumplidas y la aprobación del propietario |
 | 3 | Primero, la verificación previa de §4.2 en la pila local. Después, el cliente HTTP (§6) | Resultado de §4.2 documentado (flujo elegido, respuesta idéntica, caducidad, reautenticación). Tests de integración en la JVM: inicio de sesión, renovación, `401`, sin conexión, `sync_push`/`sync_pull`; test de redacción de logs |
 | 4 | Pantallas de inicio de sesión y recuperación con código (§4), reinicio tras iniciar sesión (§7), primera vinculación conectada, script de operador | Inicio y cierre de sesión con cuentas sintéticas en emulador contra la pila local; TalkBack, texto al 200 % y tema oscuro revisados |
-| 5 | Sincronización en la app: WorkManager, conflictos conectados, bajas locales (§8), revisión tras restaurar (§9) | Dos emuladores con la misma cuenta: conflicto y resolución, borrados y reintentos sin duplicados; los tests de §8.5 en verde |
+| 5 | Sincronización en la app: planificación en primer plano (al abrir, al volver y tras guardar), conflictos conectados, bajas locales (§8), revisión tras restaurar (§9). **WorkManager pasa a la fase 2:** añade `WAKE_LOCK`, `RECEIVE_BOOT_COMPLETED` y `FOREGROUND_SERVICE` al manifiesto, y cambiar la lista exacta de `NetworkPrivacyTripwireTest` es la condición 3 de §10 | Dos emuladores con la misma cuenta: conflicto y resolución, borrados y reintentos sin duplicados; los tests de §8.5 en verde |
 | 6 | Borrado de cuenta y «quitar los datos» (§7) | Tras borrar: ni base, ni sesión, ni clave en el dispositivo; ninguna fila en el servidor |
 | 7 | Servidor (§11): staging actualizado, dominio, HTTPS, SMTP, límites | Suites del backend en verde en ARM64; healthcheck HTTPS correcto |
 | 8 | Legal (§12) | Documentos publicados y enlazados desde la app |
@@ -281,3 +281,4 @@ Hasta entonces, el cliente HTTP se compila y se prueba en la JVM, pero producci�
 |---|---|---|
 | 1 | **Hecha (2026-12-09)** | `AuthManagerTest`: `expiringOfflineNeverEndsTheSession`, `anUncertainRefreshIsRetriedWithTheSameRefreshToken`, `concurrentCallsShareASingleRefresh`, `callsAreBoundedByATimeoutAndCancellable`, `a401IsRefreshedAndRetriedOnceAndASecondOneEndsTheSession`, `theNewPairIsPersistedBeforeItIsUsed`. Sesión en formato 2 (`EncryptedSessionVault`). `compose.yaml` sin valores por defecto para `TURNO_JWT_EXPIRY` y `TURNO_SESSIONS_INACTIVITY_TIMEOUT`. 391 tests JVM en verde; lint sin errores |
 | 3 | **Hecha (2026-12-09)** | §4.2 verificado (`tests/code-flow-test.sh`, 22/22): flujo (a), plantillas con código, `/recover` normalizado en el gateway, `scripts/create-account.sh`. Cliente: `GoTrueAuthProviderTest`, `RpcSyncTransportTest` y `RedactingLoggerTest` (MockWebServer, 15/15); `BackendIntegrationTest` contra la pila local con `tests/app-client-it.sh` (7/7: inicio de sesión, rotación y reutilización del refresh token, `401` con renovación y reintento, `sync_push`/`sync_pull`, aislamiento entre cuentas, sin servidor, borrado de cuenta). `tests/static-checks.sh` 158/158. Producción sigue sin permiso de Internet ni URL |
+| 5 | **Dominio, datos y servidor hechos (2026-12-09); UI pendiente** | Bajas `LocalOnly` (`SyncModel`, `SyncCodecs`, `SyncEngine`, `SyncStore`, `ScheduleRepository`); §8.5 tests 1–4 y 6 en `SyncEngineTest` (con `FakeSyncServer.forbidden`, que hace fallar cualquier petición con la fecha de una baja), `SyncStoreTest` y `AccountLinkingTest`; test 5: migración `20261209000000_sick_leave_local_only.sql` (SQL 78/0, borrado 33/0, retención 28/0, concurrencia) y `BackendIntegrationTest` 8/8, `api-security-test.sh` 61/0, `data-integrity-test.sh` 43/0. Revisión tras restaurar (`RestoreReview`, test de Room). `SyncRunner` y `ForegroundSyncScheduler`. Sin cambio de esquema de Room. 425 tests JVM (debug), lint sin errores, `static-checks.sh` 160/160 |

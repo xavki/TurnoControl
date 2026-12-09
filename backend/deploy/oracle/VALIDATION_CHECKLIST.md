@@ -19,8 +19,8 @@ Estados: **✔ superado** (ejecutado, con evidencia) · **◐ parcial** · **☐
 ## Base de datos
 | Comprobación | Estado | Evidencia |
 |---|---|---|
-| 75 pruebas SQL y concurrencia en `postgres:16` | ✔ | 75/0, concurrencia superada |
-| 75 pruebas SQL y concurrencia en `supabase/postgres:17.6.1.136` (sin shim) | ✔ | 75/0, concurrencia superada |
+| 75 pruebas SQL y concurrencia en `postgres:16` | ✔ | 75/0, concurrencia superada. **0.4.0 (2026-12-09):** 78/0 con la migración de las bajas (D4-1), concurrencia superada |
+| 75 pruebas SQL y concurrencia en `supabase/postgres:17.6.1.136` (sin shim) | ✔ / ☐ 0.4.0 | 75/0, concurrencia superada. Las 78 de la 0.4.0 no se han repetido con esta imagen |
 | `migrate.sh`: simulación, `--apply --first-install` y nueva simulación sin pendientes | ✔ | 3 aplicados, después 0 pendientes |
 | `verify_deployment.sql` y `verify_runtime_settings.sql` | ✔ | 15/15 y 3/3 |
 | Migración interrumpida (error o backend terminado) sin dejar nada a medias | ✔ | Sin esquema, rol ni RPC; el reintento limpio funciona |

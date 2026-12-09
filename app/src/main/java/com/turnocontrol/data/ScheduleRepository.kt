@@ -73,7 +73,9 @@ class ScheduleRepository(private val db: TurnoDatabase, private val gate: Operat
                     })
                 }
             }
-            SyncCapture.record(db, outgoing)
+            // Previous local content: deleting a sick-leave day (local-only, D4-1) must send nothing.
+            val previous = current.filter { SyncCodecs.dayKey(LocalDate.parse(it.day.date)) in outgoing }.associate(SyncRecords::day)
+            SyncCapture.record(db, outgoing, previous)
         }
     }
 }

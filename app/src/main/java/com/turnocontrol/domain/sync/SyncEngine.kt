@@ -28,6 +28,12 @@ data class Replica(
     val quarantine: Map<RecordKey, RemoteRecord> = emptyMap(),
     val recovered: List<RecoveredVersion> = emptyList(),
     val nextOperation: Long = 1,
+    /**
+     * Remote versions that arrived for a key this device holds as [LocalRecord.LocalOnly] (§8.3). They neither replace
+     * the local record nor update [known], so removing the local record later never overwrites them silently: once the
+     * key is no longer local-only they go through the normal incoming path ([SyncEngine.releaseHidden]).
+     */
+    val hidden: Map<RecordKey, RemoteRecord> = emptyMap(),
 )
 
 enum class EditKind { CREATED, UPDATED, DELETED, NO_OP, BLOCKED_BY_CONFLICT, REJECTED }
@@ -57,22 +63,29 @@ object SyncEngine {
         val records = if (value == null) replica.records - key else replica.records + (key to value)
         SyncRules.validate(records)?.let { return EditResult(replica, EditKind.REJECTED, it) }
         val kind = when { value == null -> EditKind.DELETED; old == null -> EditKind.CREATED; else -> EditKind.UPDATED }
-        return EditResult(stage(replica.copy(records = records), key, value, ids), kind)
+        return EditResult(stage(replica.copy(records = records), key, value, ids, previous = old), kind)
     }
 
     /**
      * Brings the outbox in line with the desired local content of [key]. A tombstone is queued only for an actual
-     * deletion (null); every stored state, sick leave included, is an upsert.
+     * deletion (null). [previous] is the local content before the edit: deleting a local-only record sends nothing.
      */
-    fun stageChange(replica: Replica, key: RecordKey, value: LocalRecord?, ids: OperationIds): Replica = stage(replica, key, value, ids)
+    fun stageChange(replica: Replica, key: RecordKey, value: LocalRecord?, ids: OperationIds, previous: LocalRecord? = null): Replica =
+        stage(replica, key, value, ids, previous)
 
-    private fun stage(replica: Replica, key: RecordKey, value: LocalRecord?, ids: OperationIds): Replica {
+    /*
+     * Local-only records (§8.2): marking one sends nothing (even over a synchronized version: a deletion on that date
+     * would also reveal that "something happened"); removing one by deleting the day sends nothing either; changing it
+     * into a shareable state is a normal upsert based on the last version this device knew before it.
+     */
+    private fun stage(replica: Replica, key: RecordKey, value: LocalRecord?, ids: OperationIds, previous: LocalRecord? = null): Replica {
         val inFlight = replica.outbox.lastOrNull { it.key == key && it.state == ChangeState.IN_FLIGHT }
         val outbox = replica.outbox.filterNot { it.key == key && it.state == ChangeState.PENDING } // Unsent edits coalesce.
+        if (value is LocalRecord.LocalOnly || (value == null && previous is LocalRecord.LocalOnly)) return replica.copy(outbox = outbox)
         val known = replica.known[key]
         // What the server will hold for this key once the device's in-flight change (if any) is applied.
         val serverPayload = if (inFlight != null) inFlight.payload else known?.takeIf { !it.deleted }?.payload
-        val desired = (value as LocalRecord.Shared?)?.payload
+        val desired = value?.payload
         if (desired == serverPayload) return replica.copy(outbox = outbox)
         val change = PendingChange(operationId = ids.next(replica), key = key,
             op = if (desired == null) ChangeOp.DELETE else ChangeOp.UPSERT, payload = desired,
@@ -85,7 +98,7 @@ object SyncEngine {
         // A database is bound to one account; its data is never sent to another one.
         val owner = try { transport.accountId } catch (e: SyncUnauthorizedException) { return SyncResult(replica, SyncStatus.AUTH_REQUIRED, e.message) }
         if (owner != replica.accountId) return SyncResult(replica, SyncStatus.ACCOUNT_MISMATCH, "La sesión pertenece a otra cuenta.")
-        var current = replica
+        var current = releaseHidden(replica)
         return try {
             repeat(replica.outbox.size + 1) {
                 val (marked, sent) = prepareBatch(current, batchSize)
@@ -138,7 +151,15 @@ object SyncEngine {
     /** The first queued change of each key, so one batch never holds two changes for the same record. */
     private fun nextBatch(replica: Replica, size: Int) = replica.outbox.distinctBy { it.key }.filterNot { it.afterPredecessor }.take(size)
 
-    private fun applyResult(replica: Replica, change: PendingChange, result: PushResult): Replica = when (result) {
+    private fun applyResult(replica: Replica, change: PendingChange, result: PushResult): Replica {
+        if (replica.records[change.key] !is LocalRecord.LocalOnly || result is PushResult.Applied) return applySharedResult(replica, change, result)
+        // The record became local-only while this change was in flight: nothing to decide, the local record hides it.
+        val outbox = replica.outbox.filterNot { it.key == change.key }
+        val remote = (result as? PushResult.Conflict)?.remote
+        return replica.copy(outbox = outbox, hidden = if (remote != null) replica.hidden + (change.key to remote) else replica.hidden)
+    }
+
+    private fun applySharedResult(replica: Replica, change: PendingChange, result: PushResult): Replica = when (result) {
         is PushResult.Applied -> acknowledge(replica, change, result.version)
         is PushResult.Conflict -> {
             val rest = replica.copy(outbox = replica.outbox.filterNot { it.key == change.key })
@@ -162,12 +183,18 @@ object SyncEngine {
         return replica.copy(outbox = resolved, known = known)
     }
 
-    private fun adopt(replica: Replica, key: RecordKey, remote: RemoteRecord?): Replica =
-        replica.copy(known = if (remote == null) replica.known - key else replica.known + (key to KnownVersion(remote.version, remote.deleted, remote.payload)))
+    /** [remote] becomes the known server state; a hidden version it supersedes is no longer needed. */
+    private fun adopt(replica: Replica, key: RecordKey, remote: RemoteRecord?): Replica {
+        val superseded = remote != null && (replica.hidden[key]?.version ?: Long.MAX_VALUE) <= remote.version
+        return replica.copy(
+            known = if (remote == null) replica.known - key else replica.known + (key to KnownVersion(remote.version, remote.deleted, remote.payload)),
+            hidden = if (superseded) replica.hidden - key else replica.hidden,
+        )
+    }
 
-    /** Same state on the server: equal content, or no record on either side (absent or deleted). */
+    /** Same state on the server: equal content, or no record on either side (absent or deleted). Never for local-only data. */
     private fun sameContent(local: LocalRecord?, remote: RemoteRecord?): Boolean =
-        (local as LocalRecord.Shared?)?.payload == remote?.takeIf { !it.deleted }?.payload
+        local !is LocalRecord.LocalOnly && local?.payload == remote?.takeIf { !it.deleted }?.payload
 
     private fun applyRemote(replica: Replica, remote: RemoteRecord): Replica {
         val key = remote.key
@@ -177,7 +204,8 @@ object SyncEngine {
             return acknowledge(replica, it, remote.version) // The response to this change was lost; this is its result.
         }
         val unreadable = remote.dataFormat > SYNC_DATA_FORMAT || (!remote.deleted && (remote.payload == null || SyncCodecs.validationError(key, remote.payload, remote.dataFormat) != null))
-        if (unreadable) return replica.copy(quarantine = replica.quarantine + (key to remote)) // Kept intact for a newer version.
+        // Kept intact for a newer version; it supersedes an older hidden one.
+        if (unreadable) return replica.copy(quarantine = replica.quarantine + (key to remote), hidden = replica.hidden - key)
         return applyReadable(replica.copy(quarantine = replica.quarantine - key), remote) // A newer readable version supersedes it.
     }
 
@@ -185,6 +213,8 @@ object SyncEngine {
         val key = remote.key
         replica.conflicts[key]?.let { open -> return replica.copy(conflicts = replica.conflicts + (key to open.copy(remote = remote))) }
         val local = replica.records[key]
+        // §8.3: the local-only record stays; the account's newer version waits, without a conflict.
+        if (local is LocalRecord.LocalOnly) return replica.copy(hidden = replica.hidden + (key to remote))
         if (replica.outbox.any { it.key == key }) {
             if (!sameContent(local, remote)) {
                 return replica.copy(outbox = replica.outbox.filterNot { it.key == key },
@@ -199,6 +229,14 @@ object SyncEngine {
         }
         return adopt(replica.copy(records = records), key, remote)
     }
+
+    /**
+     * Hidden remote versions whose key is no longer local-only go through the normal incoming path, oldest first:
+     * identical content is adopted, a pending different edit becomes a VERSION conflict, otherwise the account's version
+     * is applied. Run at the start of every synchronization, before anything is pushed.
+     */
+    fun releaseHidden(replica: Replica): Replica = replica.hidden.filterKeys { replica.records[it] !is LocalRecord.LocalOnly }.values
+        .sortedBy { it.seq }.fold(replica) { r, held -> applyRemote(r.copy(hidden = r.hidden - held.key), held) }
 
     /**
      * Re-evaluates quarantined records after this build gained support for them. Each one goes through the normal
@@ -217,7 +255,7 @@ object SyncEngine {
         // such version, it is what the server last confirmed to this device.
         val remote: RemoteRecord? = conflict.remote ?: if (conflict.kind == ConflictKind.REJECTED) replica.known[key]?.let { RemoteRecord(key, it.version, 0, it.deleted, SYNC_DATA_FORMAT, it.payload, "") } else null
         val local = replica.records[key]
-        val remoteContent = remote?.takeIf { !it.deleted }?.payload?.let { LocalRecord.Shared(it) }
+        val remoteContent: LocalRecord? = remote?.takeIf { !it.deleted }?.payload?.let { LocalRecord.Shared(it) }
         if (sameContent(local, remote)) return ResolutionResult(adopt(replica.copy(conflicts = replica.conflicts - key), key, remote), ResolutionOutcome.ALREADY_IDENTICAL)
         return when (resolution) {
             Resolution.KEEP_LOCAL -> {

@@ -45,7 +45,7 @@ class ConflictsUiTest {
     private suspend fun TurnoDatabase.put(day: PlannedDay) = ScheduleRepository(this).let { it.save(it.snapshot(), listOf(day)) }
     private suspend fun TurnoDatabase.days() = ScheduleRepository(this).snapshot().map { it.planned() }
 
-    /** Device B ends with one VERSION conflict on 2 December: local sick leave against the other device's 08:00–17:00. */
+    /** Device B ends with one VERSION conflict on 2 December: local vacation against the other device's 08:00–17:00. */
     private suspend fun conflicted(): TurnoDatabase {
         context.deleteDatabase("conf-a.db"); context.deleteDatabase("conf-b.db")
         val a = open("conf-a.db"); val b = open("conf-b.db")
@@ -53,7 +53,7 @@ class ConflictsUiTest {
         val ta = server.signIn("ana"); val tb = server.signIn("ana")
         a.put(day("08:00-16:00")); SyncStore(a).synchronize(server.transport(ta)); SyncStore(b).synchronize(server.transport(tb))
         a.put(day("08:00-17:00")); SyncStore(a).synchronize(server.transport(ta))
-        b.put(PlannedDay(LocalDate.parse("2026-12-02"), DayKind.SICK_LEAVE, emptyList()))
+        b.put(PlannedDay(LocalDate.parse("2026-12-02"), DayKind.VACATION, emptyList()))
         assertTrue(SyncStore(b).synchronize(server.transport(tb)).requiresUserDecision)
         return b
     }
@@ -64,9 +64,9 @@ class ConflictsUiTest {
         model.state.first { !it.loading && it.conflicts.isNotEmpty() }
         compose.setContent { TurnoTheme(false) { ConflictsScreen(model) {} } }
         compose.onNodeWithText("Día 2026-12-02").assertExists()
-        compose.onNodeWithText("Este dispositivo: BAJA MÉDICA").assertExists()
+        compose.onNodeWithText("Este dispositivo: VACACIONES").assertExists()
         compose.onNodeWithText("Otro dispositivo: 08:00–17:00").assertExists()
-        assertEquals(DayKind.SICK_LEAVE, b.days().single().kind) // Nothing decided automatically.
+        assertEquals(DayKind.VACATION, b.days().single().kind) // Nothing decided automatically.
         compose.onNodeWithText("Conservar el otro dispositivo").performScrollTo().performClick()
         compose.waitUntil(5000) { model.state.value.conflicts.isEmpty() && !model.state.value.busy }
         compose.onNodeWithTag("conflicts-empty").assertExists()
@@ -75,15 +75,15 @@ class ConflictsUiTest {
         assertTrue(b.sync().conflicts().isEmpty())
     }
 
-    @Test fun keepLocalKeepsTheSickLeaveAndQueuesItWithoutMedicalDetails() = runTest {
+    @Test fun keepLocalKeepsTheLocalDayAndQueuesIt() = runTest {
         val b = conflicted()
         val model = ConflictsViewModel(SyncStoreConflictBackend(SyncStore(b)) { today }).also { store.put("c", it) }
         model.state.first { !it.loading && it.conflicts.isNotEmpty() }
         model.resolve(key, Resolution.KEEP_LOCAL)
         model.state.first { !it.busy && it.conflicts.isEmpty() }
-        assertEquals(DayKind.SICK_LEAVE, b.days().single().kind)
+        assertEquals(DayKind.VACATION, b.days().single().kind)
         val queued = b.sync().outbox().single { it.recordKey == "2026-12-02" }
-        assertEquals("1|2026-12-02|SICK_LEAVE|MANUAL|", queued.payload) // Date and state only.
+        assertEquals("1|2026-12-02|VACATION|MANUAL|", queued.payload)
     }
 
     private class Gated(private val conflict: SyncConflict) : ConflictBackend {
