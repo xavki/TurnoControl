@@ -169,6 +169,11 @@ class SyncStore(private val db: TurnoDatabase, private val gate: com.turnocontro
          * quarantine table, which already holds every remote field: no schema change (0.4.0 installs over 0.3.0).
          */
         const val HIDDEN = "Tu cuenta tiene otra versión de este día."
+        /**
+         * Bumped after every synchronization pass or resolution. Screens that show synchronization state the calendar
+         * rows do not carry (e.g. [hiddenDays]) re-read it (found in the device test: it was stale until a restart).
+         */
+        val passes = kotlinx.coroutines.flow.MutableStateFlow(0L)
     }
 
     private data class Loaded(val replica: Replica, val state: SyncState, val replayable: Set<RecordKey>, val reasons: Map<RecordKey, String>)
@@ -309,11 +314,12 @@ class SyncStore(private val db: TurnoDatabase, private val gate: com.turnocontro
             }
             SyncStatus.COMPLETED
         } catch (e: SyncUnauthorizedException) { SyncStatus.AUTH_REQUIRED } catch (e: SyncTransportException) { SyncStatus.INTERRUPTED }
+        passes.value++
         SyncResult(load(), status)
     }
 
     suspend fun resolve(key: RecordKey, resolution: Resolution, today: LocalDate): ResolutionResult = gate.operation("sync") {
-        step { replica -> SyncEngine.resolve(replica, key, resolution, today, OperationIds.Random).let { it.replica to it } }
+        step { replica -> SyncEngine.resolve(replica, key, resolution, today, OperationIds.Random).let { it.replica to it } }.also { passes.value++ }
     }
 
     /** Days whose account version differs from the local-only day shown here (§8.3: "Tu cuenta tiene otra versión"). */

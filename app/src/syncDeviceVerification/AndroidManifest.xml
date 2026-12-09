@@ -1,0 +1,12 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
+    <!-- 0.4.0 device test of synchronization (approved by the owner on 2026-12-09 for this test build ONLY, decision
+         D4-2): a separate app (com.turnocontrol.syncdevice) that talks only to the local Docker stack through
+         `adb reverse` on 127.0.0.1. ML Kit's telemetry components are removed as in strategy B. Exists only with
+         -Pturnocontrol.netExperiment=syncDeviceVerification; never debug, release or the default verification build. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <application android:networkSecurityConfig="@xml/sync_device_network">
+        <service android:name="com.google.android.datatransport.runtime.backends.TransportBackendDiscovery" tools:node="remove" />
+        <service android:name="com.google.android.datatransport.runtime.scheduling.jobscheduling.JobInfoSchedulerService" tools:node="remove" />
+        <receiver android:name="com.google.android.datatransport.runtime.scheduling.jobscheduling.AlarmManagerSchedulerBroadcastReceiver" tools:node="remove" />
+    </application>
+</manifest>

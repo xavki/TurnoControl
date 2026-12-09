@@ -15,7 +15,10 @@ insert into auth.flow_state (id, user_id) values ('f1000000-0000-4000-8000-00000
 insert into auth.audit_log_entries (id, payload) values
   ('a0d10000-0000-4000-8000-0000000000c1', '{"actor_id":"00000000-0000-4000-8000-0000000000c1","actor_username":"carla@example.invalid","action":"login"}'),
   ('a0d10000-0000-4000-8000-0000000000c2', '{"actor_id":"00000000-0000-4000-8000-0000000000c1","actor_username":"carla@example.invalid","action":"token_refreshed"}'),
-  ('a0d10000-0000-4000-8000-0000000000d1', '{"actor_id":"00000000-0000-4000-8000-0000000000d1","actor_username":"dani@example.invalid","action":"login"}');
+  ('a0d10000-0000-4000-8000-0000000000d1', '{"actor_id":"00000000-0000-4000-8000-0000000000d1","actor_username":"dani@example.invalid","action":"login"}'),
+  -- Created by the operator (closed sign-up): the actor is service_role and the account is in traits (as GoTrue writes it).
+  ('a0d10000-0000-4000-8000-0000000000c3', '{"action":"user_signedup","actor_id":"00000000-0000-0000-0000-000000000000","actor_username":"service_role","log_type":"team","traits":{"provider":"email","user_email":"carla@example.invalid","user_id":"00000000-0000-4000-8000-0000000000c1"}}'),
+  ('a0d10000-0000-4000-8000-0000000000d2', '{"action":"user_signedup","actor_id":"00000000-0000-0000-0000-000000000000","actor_username":"service_role","log_type":"team","traits":{"provider":"email","user_email":"dani@example.invalid","user_id":"00000000-0000-4000-8000-0000000000d1"}}');
 
 -- Claims as GoTrue issues them: role, exp, sub, session_id and amr (original sign-in time).
 create function test.claims(sub text, session text, auth_age_seconds int, exp_offset int default 600) returns void language sql as $$
@@ -92,6 +95,7 @@ select test.ok(not exists (select 1 from auth.sessions where user_id = '00000000
   and not exists (select 1 from auth.refresh_tokens where user_id = '00000000-0000-4000-8000-0000000000c1'), 'borrado: sesiones y refresh tokens de C desaparecen (también el que no tenía sesión)');
 select test.ok(not exists (select 1 from auth.flow_state where user_id = '00000000-0000-4000-8000-0000000000c1'), 'borrado: flow_state de C desaparece (no tiene FK)');
 select test.ok(not exists (select 1 from auth.audit_log_entries where payload::text like '%0000000000c1%' or payload::text like '%carla@%'), 'borrado: ninguna entrada de auditoría con el id o el correo de C');
+select test.ok(exists (select 1 from auth.audit_log_entries where id = 'a0d10000-0000-4000-8000-0000000000d2'), 'borrado: el alta por el operador de D se conserva');
 select test.ok((select count(*) = 1 from turno.records where user_id = '00000000-0000-4000-8000-0000000000d1')
   and (select count(*) = 1 from auth.sessions where user_id = '00000000-0000-4000-8000-0000000000d1')
   and (select count(*) = 1 from auth.refresh_tokens where user_id = '00000000-0000-4000-8000-0000000000d1')

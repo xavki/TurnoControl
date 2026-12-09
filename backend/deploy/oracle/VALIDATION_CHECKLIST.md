@@ -137,7 +137,7 @@ Receta reproducible en el PC de desarrollo (Docker Desktop, Git Bash). Solo secr
 4. **Pruebas** (mismas variables más `TURNO_TEST_BASE=http://127.0.0.1:18080`, `TURNO_TEST_MAILPIT=http://127.0.0.1:18025`, `TURNO_TEST_ANON_KEY` y `TURNO_TEST_DB_CONTAINER=turnocontrol-validation-5f1c0-db`):
    - `tests/code-flow-test.sh` (§4.2, 22/22) y `tests/app-client-it.sh` (cliente de la app en la JVM, 9/9). Los límites de GoTrue están en memoria: `docker restart turnocontrol-validation-5f1c0-auth` antes de repetirlas seguidas.
    - `tests/api-security-test.sh` (61/61, con `TURNO_TEST_JWT_SECRET`) y `tests/data-integrity-test.sh` (43/43) necesitan **modo staging**: una copia del entorno con `TURNO_DISABLE_SIGNUP=false` y `TURNO_MAILER_AUTOCONFIRM=true`, `up -d --wait turnocontrol-auth` con ella, y al terminar volver a `v.env`.
-   - `bash backend/scripts/run-local-tests.sh` es independiente de la pila (contenedor desechable): SQL 78/0, borrado 33/0, retención 28/0 y concurrencia.
+   - `bash backend/scripts/run-local-tests.sh` es independiente de la pila (contenedor desechable): SQL 78/0, borrado 34/0, retención 28/0 y concurrencia.
 5. **App contra la pila:** `-Pturnocontrol.backendUrl=http://127.0.0.1:18080 -Pturnocontrol.anonKey=<anon>` en una compilación debug o verification. Sin el permiso de Internet (puerta D4-2) la app instalada no puede conectar; los tests de integración corren en la JVM.
 6. **Limpieza:** `down` del proyecto y borrado de sus volúmenes `turnocontrol-validation-5f1c0_*`; borrar la carpeta temporal.
 

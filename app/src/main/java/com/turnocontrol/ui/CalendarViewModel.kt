@@ -61,11 +61,12 @@ class CalendarViewModel internal constructor(
     private val readSnapshot: suspend () -> List<StoredScheduleDay>,
     private val writeDays: suspend (List<StoredScheduleDay>, List<PlannedDay>, Set<LocalDate>, String) -> Unit,
     private val syncInfo: suspend () -> Pair<Boolean, Set<LocalDate>> = { false to emptySet() },
+    private val syncPasses: kotlinx.coroutines.flow.Flow<Long> = kotlinx.coroutines.flow.emptyFlow(),
 ) : ViewModel() {
     // Internal callbacks allow deterministic storage failures in tests; production still uses the same repository.
     @Inject constructor(repository: ScheduleRepository, sync: com.turnocontrol.data.SyncStore) : this(repository.days, repository::snapshot,
         { expected, replacements, deletions, origin -> repository.save(expected, replacements, deletions, origin) },
-        { (sync.linkedAccount() != null) to sync.hiddenDays() })
+        { (sync.linkedAccount() != null) to sync.hiddenDays() }, com.turnocontrol.data.SyncStore.passes)
     /** Without synchronization information (tests of screens that do not need it). */
     constructor(repository: ScheduleRepository) : this(repository.days, repository::snapshot,
         { expected, replacements, deletions, origin -> repository.save(expected, replacements, deletions, origin) })
@@ -74,7 +75,16 @@ class CalendarViewModel internal constructor(
     private var expected: List<StoredScheduleDay> = emptyList()
     private var importExpected: List<StoredScheduleDay> = emptyList()
     private var observationJob: Job? = null
-    init { retryCalendarObservation() }
+    init {
+        retryCalendarObservation()
+        // A synchronization can change what is hidden under a sick-leave day without touching any calendar row.
+        viewModelScope.launch { syncPasses.collect { refreshSyncInfo() } }
+    }
+
+    private suspend fun refreshSyncInfo() {
+        val (linked, other) = runCatching { syncInfo() }.getOrDefault(false to emptySet())
+        mutable.update { it.copy(linked = linked, accountHasOtherVersion = other) }
+    }
     fun retryCalendarObservation() {
         if (observationJob?.isActive == true) return
         mutable.update { it.copy(loading = true, observationError = null) }

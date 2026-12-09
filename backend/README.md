@@ -10,6 +10,7 @@
 | `supabase/tests/00_local_auth_shim.sql` | **Solo para pruebas:** reproduce los roles de Supabase (`anon`, `authenticated`, `service_role`, `authenticator`) y `auth.uid()`. En Supabase alojado ya existen, y además la pasarela verifica la firma del JWT, algo que esta imitación **no** hace |
 | `supabase/tests/05_gotrue_auth_uid.sql` | **Solo para pruebas con la imagen de Supabase:** instala el `auth.uid()` que en una pila real crean las migraciones de GoTrue |
 | `supabase/migrations/20261209000000_sick_leave_local_only.sql` | 0.4.0 (D4-1): `day_error` rechaza cualquier baja médica y se purgan las que hubiera; la baja nunca sale del dispositivo |
+| `supabase/migrations/20261209010000_account_deletion_operator_audit.sql` | 0.4.0: el borrado de cuenta también elimina las entradas de auditoría sobre la cuenta (el alta hecha por el operador) |
 | `supabase/tests/10_sync_security_test.sql` | 78 comprobaciones: RLS, anónimos, sesiones inválidas o caducadas, propietario falsificado, escrituras y borrados directos, idempotencia, conflictos, lápidas, paginación, atomicidad, transacciones interrumpidas, rechazo de las bajas (D4-1), inyección SQL y borrado de cuenta |
 | `scripts/run-local-tests.sh` | Ejecuta todo y añade una prueba de concurrencia con dos sesiones simultáneas |
 

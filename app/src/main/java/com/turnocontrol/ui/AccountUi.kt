@@ -65,7 +65,8 @@ const val PROVIDERS_UNAVAILABLE = "$ACCOUNTS_RELEASE. Mientras tanto, TurnoContr
 
 fun AccountUiState.presentation(providersAvailable: Boolean): AccountPresentation = when (this) {
     AccountUiState.Guest -> AccountPresentation("Sin cuenta",
-        "Tus datos se guardan en este dispositivo. Crear una cuenta es opcional y servirá para sincronizarlos con otros dispositivos.",
+        if (providersAvailable) "Tus datos se guardan en este dispositivo. Con una cuenta (la da de alta el responsable de TurnoControl) puedes sincronizarlos con tus otros dispositivos."
+        else "Tus datos se guardan en este dispositivo. Crear una cuenta es opcional y servirá para sincronizarlos con otros dispositivos.",
         providersAvailable, PROVIDERS_UNAVAILABLE.takeUnless { providersAvailable }, showContinueWithoutAccount = true, showSignOut = false, details = emptyList())
     is AccountUiState.Authenticated -> AccountPresentation("Sesión iniciada como $maskedEmail",
         "Los datos de esta cuenta se guardan aparte de los datos sin cuenta.", providersEnabled = false, providerNote = null,

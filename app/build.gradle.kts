@@ -35,7 +35,7 @@ android {
     // NetworkPrivacyTripwireTest never runs against one. Omitting the property (the default for every normal build)
     // falls back to "verification" for testBuildType, exactly as before this mechanism existed.
     val netExperiment = (project.findProperty("turnocontrol.netExperiment") as String?)
-        ?.takeIf { it == "networkBaselineVerification" || it == "networkStrategyBVerification" }
+        ?.takeIf { it == "networkBaselineVerification" || it == "networkStrategyBVerification" || it == "syncDeviceVerification" }
     // Release signing reads an untracked properties file (release-signing.properties at the repo root, or the path in
     // -Pturnocontrol.signingProperties): storeFile, storePassword, keyAlias, keyPassword. Since 0.3.0 it points at the
     // dedicated release key kept outside the repo (docs/LISTA_PUBLICACION.md §5); later releases must use the same key so
@@ -68,6 +68,12 @@ android {
                 applicationIdSuffix = ".netbaseline"
                 matchingFallbacks += "debug"
             }
+            // 0.4.0 device test of synchronization against the local stack (owner approval 2026-12-09, test build only).
+            create("syncDeviceVerification") {
+                initWith(getByName("verification"))
+                applicationIdSuffix = ".syncdevice"
+                matchingFallbacks += "debug"
+            }
             create("networkStrategyBVerification") {
                 initWith(getByName("verification"))
                 applicationIdSuffix = ".netstrategyb"
@@ -88,6 +94,8 @@ android {
         // own AndroidManifest.xml overlay (not "verification"'s) still decides what each one actually declares.
         sourceSets["networkBaselineVerification"].java.srcDir("src/verification/java")
         sourceSets["networkBaselineVerification"].res.srcDir("src/verification/res")
+        sourceSets["syncDeviceVerification"].java.srcDir("src/verification/java")
+        sourceSets["syncDeviceVerification"].res.srcDir("src/verification/res")
         sourceSets["networkStrategyBVerification"].java.srcDir("src/verification/java")
         sourceSets["networkStrategyBVerification"].res.srcDir("src/verification/res")
     }
