@@ -257,8 +257,11 @@ const val RESEND_MILLIS = 60_000L
 fun AccountContent(state: AccountScreenState, onBack: () -> Unit, onSignOut: () -> Unit, onDismiss: () -> Unit, flows: AccountFlows? = null) {
     val presentation = state.account.presentation(state.providersAvailable)
     val colors = MaterialTheme.colorScheme
+    // After a code sign-in, storage already moved to the account but the task restart waits for the password: going
+    // back now would reach screens still bound to the closed guest database. Back is blocked until saved or skipped.
+    androidx.activity.compose.BackHandler(enabled = state.choosePassword) {}
     Column(Modifier.fillMaxSize()) {
-        TurnoTopBar("Cuenta", onBack = onBack)
+        TurnoTopBar("Cuenta", onBack = onBack.takeUnless { state.choosePassword })
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(presentation.status, style = MaterialTheme.typography.titleLarge, modifier = Modifier.testTag("account-status"))

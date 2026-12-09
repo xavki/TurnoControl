@@ -122,6 +122,8 @@ class AccountFlowsTest {
         compose.onNodeWithTag("account-code").performScrollTo().performTextInput("123456")
         compose.onNodeWithTag("account-check-code").performScrollTo().performClick()
         compose.onNodeWithTag("account-save-password").assertIsNotEnabled()
+        // Storage already belongs to the account: no way back until the password is saved or skipped.
+        compose.onNode(androidx.compose.ui.test.hasContentDescription("Volver")).assertDoesNotExist()
         compose.onNodeWithTag("account-new-password").performScrollTo().performTextInput("nueva-clave-segura")
         compose.onNodeWithTag("account-new-password-repeat").performScrollTo().performTextInput("nueva-clave-segura")
         compose.onNodeWithTag("account-save-password").performScrollTo().assertIsEnabled().performClick()
