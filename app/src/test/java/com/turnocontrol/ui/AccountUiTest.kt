@@ -80,7 +80,7 @@ class AccountUiTest {
         val coordinator = AuthCoordinator(manager, vault, holder)
         // This is the real production wiring (AccountViewModel's @Inject constructor(AuthCoordinator)), over synthetic
         // storage: no Google/email provider is configured anywhere in this phase, so it stays "Sin cuenta" regardless.
-        val production = AccountViewModel(coordinator).also { store.put("prod", it) }
+        val production = AccountViewModel(coordinator, com.turnocontrol.data.remote.BackendConfig("", ""), dagger.Lazy { error("sin servidor no se crean") }).also { store.put("prod", it) }
         assertEquals(AccountScreenState(AccountUiState.Guest, providersAvailable = false), production.state.value)
         production.signOut() // Nothing to sign out of: no effect.
         assertEquals(AccountUiState.Guest, production.state.value.account)

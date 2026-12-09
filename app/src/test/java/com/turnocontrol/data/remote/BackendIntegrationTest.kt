@@ -71,6 +71,13 @@ class BackendIntegrationTest {
         assertEquals(RefreshResult.Rejected(ExpiryReason.REVOKED), provider.refresh(third))
     }
 
+    @Test fun signingOutOnOneDeviceKeepsTheOthersSignedIn() = runBlocking {
+        val phone = signIn("b"); val tablet = signIn("b")
+        provider.signOut(phone)
+        assertEquals(RefreshResult.Rejected(ExpiryReason.REVOKED), provider.refresh(phone))
+        assertTrue(provider.refresh(tablet) is RefreshResult.Refreshed)
+    }
+
     @Test fun pushIsIdempotentConflictsAreReportedAndPullSeesTheResult() = runBlocking {
         val sync = transport(signIn("a"))
         val date = freshDate()

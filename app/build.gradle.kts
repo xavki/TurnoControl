@@ -161,6 +161,7 @@ tasks.withType<Test>().configureEach {
             excludeTestsMatching("com.turnocontrol.ui.AppNavigationTest")
             excludeTestsMatching("com.turnocontrol.ui.AccessibilityChecksTest")
             excludeTestsMatching("com.turnocontrol.ui.ConflictsUiTest")
+            excludeTestsMatching("com.turnocontrol.ui.AccountFlowsTest")
         }
     }
 }

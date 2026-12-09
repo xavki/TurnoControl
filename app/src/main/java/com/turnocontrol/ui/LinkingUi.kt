@@ -47,6 +47,35 @@ class AccountLinkingBackend(private val guest: TurnoDatabase, private val sessio
         linker.apply(guest, session, account, planId, decisions, acknowledgeReplacements)
 }
 
+/**
+ * Review after a restore (§9, D4-10) through the same preview: the restored data plays the guest, the account as pulled
+ * from the server plays the account. [preview] needs the network (full pull); nothing local changes until [apply].
+ */
+class RestoreReviewBackend(private val review: com.turnocontrol.data.RestoreReview,
+                           private val transport: suspend () -> com.turnocontrol.domain.sync.SyncTransport?) : LinkingBackend {
+    private var snapshot: com.turnocontrol.data.ReviewSnapshot? = null
+    override suspend fun recover() = LinkRecovery.NONE
+    override suspend fun preview(): LinkPlan {
+        val t = transport() ?: throw IllegalStateException("Sin sesión o sin conexión.")
+        return (review.preview(t) ?: throw IllegalStateException("No hay ninguna restauración pendiente de revisar.")).also { snapshot = it }.plan
+    }
+    override suspend fun apply(planId: String, decisions: Map<RecordKey, Resolution>, acknowledgeReplacements: Boolean): LinkOutcome {
+        val current = snapshot?.takeIf { it.plan.id == planId } ?: return LinkOutcome.PlanChanged
+        return when (val outcome = review.apply(current, decisions, acknowledgeReplacements)) {
+            is com.turnocontrol.data.ReviewOutcome.Applied -> LinkOutcome.Applied(outcome.uploaded + outcome.takenFromAccount, 0, 0, outcome.localOnly)
+            com.turnocontrol.data.ReviewOutcome.NotRequired -> LinkOutcome.AlreadyLinked
+            com.turnocontrol.data.ReviewOutcome.Cancelled -> LinkOutcome.Cancelled
+            is com.turnocontrol.data.ReviewOutcome.NeedsDecisions -> LinkOutcome.NeedsDecisions(outcome.keys)
+            is com.turnocontrol.data.ReviewOutcome.NeedsAcknowledgement -> LinkOutcome.NeedsAcknowledgement(outcome.keys)
+            is com.turnocontrol.data.ReviewOutcome.Invalid -> LinkOutcome.Invalid(outcome.reason)
+            com.turnocontrol.data.ReviewOutcome.PlanChanged -> LinkOutcome.PlanChanged
+        }
+    }
+}
+
+/** Sick leave never reaches the account (D4-1): said before any linking or review is confirmed (§9). */
+const val SICK_LEAVE_LINK_NOTE = "Las bajas médicas no se guardan en tu cuenta. En otros dispositivos esos días aparecerán como estén en la cuenta."
+
 enum class LinkingPhase { LOADING, READY, APPLYING, COMPLETED, CANCELLED, FAILED, STALE, RECOVERY }
 
 data class LinkingState(
@@ -156,20 +185,28 @@ fun describeRecord(key: RecordKey, record: LocalRecord?): String {
 }
 
 @Composable
-fun LinkingScreen(model: LinkingViewModel, onClose: () -> Unit) {
+fun LinkingScreen(model: LinkingViewModel, onClose: () -> Unit, title: String = LINKING_TITLE, intro: String = LINKING_INTRO) {
     val state by model.state.collectAsStateWithLifecycle()
-    LinkingContent(state, onClose, model::decide, model::include, model::confirmReplacement, model::confirm, model::cancel, model::load)
+    LinkingContent(state, onClose, model::decide, model::include, model::confirmReplacement, model::confirm, model::cancel, model::load, title, intro)
 }
+
+const val LINKING_TITLE = "Vincular datos con la cuenta"
+const val LINKING_INTRO = "Se copiarán a tu cuenta los datos de este dispositivo que elijas. Los datos sin cuenta se conservan tal cual en este dispositivo, " +
+    "y antes de cambiar nada se guarda una copia de seguridad de ambos lados."
+const val REVIEW_TITLE = "Revisar la copia restaurada"
+const val REVIEW_INTRO = "Has restaurado una copia en una cuenta. Antes de volver a sincronizar, elige qué se queda de la copia y qué de la cuenta. " +
+    "Hasta que confirmes, no se envía ni se cambia nada."
 
 @Composable
 fun LinkingContent(state: LinkingState, onClose: () -> Unit, onDecide: (RecordKey, Resolution) -> Unit, onInclude: (RecordKey, Boolean) -> Unit,
-                   onConfirmReplacement: (Boolean) -> Unit, onConfirm: () -> Unit, onCancel: () -> Unit, onRefresh: () -> Unit) {
+                   onConfirmReplacement: (Boolean) -> Unit, onConfirm: () -> Unit, onCancel: () -> Unit, onRefresh: () -> Unit,
+                   title: String = LINKING_TITLE, intro: String = LINKING_INTRO) {
     val colors = MaterialTheme.colorScheme
     Column(Modifier.fillMaxSize()) {
-        TurnoTopBar("Vincular datos con la cuenta", onBack = onClose)
+        TurnoTopBar(title, onBack = onClose)
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Se copiarán a tu cuenta los datos de este dispositivo que elijas. Los datos sin cuenta se conservan tal cual en este dispositivo, " +
-                "y antes de cambiar nada se guarda una copia de seguridad de ambos lados.", style = MaterialTheme.typography.bodyMedium)
+            Text(intro, style = MaterialTheme.typography.bodyMedium)
+            Text(SICK_LEAVE_LINK_NOTE, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant, modifier = Modifier.testTag("linking-sick-note"))
             state.message?.let { Card(colors = CardDefaults.cardColors(containerColor = colors.secondaryContainer)) { Text(it, Modifier.padding(16.dp).testTag("linking-message").announced()) } }
             val plan = state.plan
             when (state.phase) {
@@ -183,6 +220,7 @@ fun LinkingContent(state: LinkingState, onClose: () -> Unit, onDecide: (RecordKe
                 Text("Ya iguales en ambos lados: ${plan.count(LinkKind.ALREADY_IDENTICAL)}")
                 Text("Se conservan los de la cuenta: ${plan.count(LinkKind.KEEP_ACCOUNT)}")
                 Text("Requieren tu decisión: ${plan.decisionsNeeded.size}", modifier = Modifier.testTag("linking-conflict-count"))
+                if (plan.count(LinkKind.LOCAL_ONLY) > 0) Text("${plan.count(LinkKind.LOCAL_ONLY)} baja(s) se quedan solo en este dispositivo", modifier = Modifier.testTag("linking-local-only-count"))
                 if (plan.count(LinkKind.UNSUPPORTED) > 0) Text("No se pueden combinar con esta versión (se dejan intactos): ${plan.count(LinkKind.UNSUPPORTED)}")
                 plan.entries.filter { it.kind == LinkKind.CONFLICT || it.kind == LinkKind.DELETED_IN_ACCOUNT }.forEach { entry ->
                     Card(Modifier.fillMaxWidth().testTag("linking-conflict")) {

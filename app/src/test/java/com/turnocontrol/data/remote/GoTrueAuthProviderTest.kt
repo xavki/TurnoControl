@@ -120,6 +120,17 @@ class GoTrueAuthProviderTest {
         assertEquals(AccountActionResult.Failed(AuthError.Network), provider.requestReauthentication("at"))
     }
 
+    @Test fun signingOutEndsOnlyThisSession() = runTest {
+        val session = signedIn()
+        server.enqueue(MockResponse().setResponseCode(204))
+        provider.signOut(session)
+        val request = server.takeRequest()
+        assertEquals("/auth/v1/logout?scope=local", request.path)
+        assertEquals("Bearer ${session.tokens.accessToken}", request.getHeader("Authorization"))
+        server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST))
+        provider.signOut(session) // Offline: never throws.
+    }
+
     @Test fun redirectsAreNeverFollowed() = runTest {
         server.enqueue(MockResponse().setResponseCode(302).setHeader("Location", "http://evil.example.invalid/steal"))
         assertEquals(AuthResult.Failure(AuthError.Unknown("server_302")), provider.signIn(SignInRequest.EmailCode("x@example.invalid", "1")))

@@ -164,6 +164,9 @@ class AuthCoordinator(
         return outcome
     }
 
+    /** After a synchronization pass: pending changes and conflicts may have changed. */
+    suspend fun refreshCounts() = publish()
+
     /** Re-checks the stored session with the provider now (expiry by time, revocation by the server). Data untouched. */
     suspend fun refreshValidity() { manager.refreshValidity(); publish() }
 }

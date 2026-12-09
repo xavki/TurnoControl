@@ -114,6 +114,9 @@ internal object SyncRecords {
  * records nothing: local-only data stays local, and linking later never enqueues history by itself.
  */
 internal object SyncCapture {
+    /** Told after a local edit queued something (the app schedules a debounced synchronization). */
+    @Volatile var listener: (() -> Unit)? = null
+
     suspend fun isLinked(db: TurnoDatabase) = db.sync().state()?.accountId != null
 
     /** [previous]: local content before the edit, where known (deleting a local-only day sends nothing). */
@@ -133,6 +136,7 @@ internal object SyncCapture {
             next = staged.nextOperation
         }
         dao.updateState(state.copy(nextOperation = next))
+        if (next != state.nextOperation) listener?.invoke()
     }
 }
 

@@ -48,6 +48,10 @@ fun SummaryScreen(model: SummaryViewModel, calendar: CalendarViewModel, openDay:
             if (state.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
             SectionTitle("Mes · ${state.month.format(DateTimeFormatter.ofPattern("MMMM yyyy", spanish))}")
             StatGrid(periodStats(state.monthSummary))
+            // 0.4.0 §8.2: a sick-leave day hides another version kept by the account, so other devices may total differently.
+            if (calendarState.accountHasOtherVersion.any { java.time.YearMonth.from(it) == state.month })
+                Text("Este mes tiene bajas que no se sincronizan y tu cuenta guarda otra versión de esos días: los totales pueden no coincidir con los de tus otros dispositivos.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             MonthExtrasCard(state.month.format(DateTimeFormatter.ofPattern("MMMM yyyy", spanish)), state.monthSummary.extraMinutes)
             EarningsCard("Bruto estimado del mes", state.monthSummary, state, openSettings)
             SectionTitle("Año · ${state.year}")

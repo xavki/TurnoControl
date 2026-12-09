@@ -51,6 +51,15 @@ class StorageSessionHolder internal constructor(
         scope?.takeIf { it.session.open } ?: StorageScope(coordinator.current ?: coordinator.openCommitted(), context, gate).also { scope = it }
     }
 
+    /** True when [namespace]'s database is the open one (its files must not be removed). */
+    fun isOpen(namespace: StorageNamespace): Boolean = synchronized(lock) { scope?.session?.let { it.open && it.location.namespace == namespace } == true }
+
+    /** Where every namespace lives on this device. */
+    val layout: StorageLayout get() = StorageLayout(context.filesDir)
+
+    /** The guest database, opened separately for first-time linking (read only by the linker, never modified). */
+    fun openGuestForReading(): com.turnocontrol.data.TurnoDatabase = StorageDatabases.build(context, layout.locate(StorageNamespace.Guest), SessionGuard())
+
     /** Startup gate: null when the active data may be shown. */
     suspend fun verifyActive(): String? { scope(); return coordinator.verifyCurrent() }
 

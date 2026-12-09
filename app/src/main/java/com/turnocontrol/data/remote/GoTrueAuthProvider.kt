@@ -74,7 +74,8 @@ class GoTrueAuthProvider(
 
     override suspend fun signOut(session: AuthSession) {
         if (!config.isConfigured) return
-        runCatching { http.send(BackendHttp.request(config, "/auth/v1/logout", session.tokens.accessToken).post(BackendHttp.body(JsonObject(emptyMap()))).build()) }
+        // scope=local: only THIS session. GoTrue's default (global) would also sign out the user's other devices.
+        runCatching { http.send(BackendHttp.request(config, "/auth/v1/logout?scope=local", session.tokens.accessToken).post(BackendHttp.body(JsonObject(emptyMap()))).build()) }
     }
 
     override suspend fun requestCode(email: String): AccountActionResult =

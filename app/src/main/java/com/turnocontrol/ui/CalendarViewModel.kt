@@ -38,6 +38,10 @@ data class WriteReconciliation(
 }
 data class CalendarState(
     val month: YearMonth = YearMonth.now(), val days: List<StoredScheduleDay> = emptyList(), val loading: Boolean = true,
+    /** 0.4.0 §8: the data belongs to an account (sick leave is then shown as "solo en este dispositivo"). */
+    val linked: Boolean = false,
+    /** Sick-leave days whose account holds another version (§8.3). */
+    val accountHasOtherVersion: Set<LocalDate> = emptySet(),
     val selected: LocalDate? = null, val focused: LocalDate = LocalDate.now(), val week: Boolean = false,
     val editor: ShiftEditor? = null, val emptyChoice: Boolean = false,
     val busy: Boolean = false, val editorReady: Boolean = false, val message: String? = null,
@@ -56,9 +60,14 @@ class CalendarViewModel internal constructor(
     private val days: Flow<List<StoredScheduleDay>>,
     private val readSnapshot: suspend () -> List<StoredScheduleDay>,
     private val writeDays: suspend (List<StoredScheduleDay>, List<PlannedDay>, Set<LocalDate>, String) -> Unit,
+    private val syncInfo: suspend () -> Pair<Boolean, Set<LocalDate>> = { false to emptySet() },
 ) : ViewModel() {
     // Internal callbacks allow deterministic storage failures in tests; production still uses the same repository.
-    @Inject constructor(repository: ScheduleRepository) : this(repository.days, repository::snapshot,
+    @Inject constructor(repository: ScheduleRepository, sync: com.turnocontrol.data.SyncStore) : this(repository.days, repository::snapshot,
+        { expected, replacements, deletions, origin -> repository.save(expected, replacements, deletions, origin) },
+        { (sync.linkedAccount() != null) to sync.hiddenDays() })
+    /** Without synchronization information (tests of screens that do not need it). */
+    constructor(repository: ScheduleRepository) : this(repository.days, repository::snapshot,
         { expected, replacements, deletions, origin -> repository.save(expected, replacements, deletions, origin) })
     private val mutable = MutableStateFlow(CalendarState())
     val state = mutable.asStateFlow()
@@ -70,7 +79,10 @@ class CalendarViewModel internal constructor(
         if (observationJob?.isActive == true) return
         mutable.update { it.copy(loading = true, observationError = null) }
         observationJob = viewModelScope.launch {
-            try { days.collect { rows -> mutable.update { it.copy(days = rows, loading = false, observationError = null) } } }
+            try { days.collect { rows ->
+                val (linked, other) = runCatching { syncInfo() }.getOrDefault(false to emptySet())
+                mutable.update { it.copy(days = rows, loading = false, observationError = null, linked = linked, accountHasOtherVersion = other) }
+            } }
             catch (e: Exception) {
                 if (e !is IOException && e !is SQLiteException && e !is StorageSessionClosedException) throw e
                 mutable.update { it.copy(loading = false, observationError = "No se pudo observar el calendario. Se conserva la última vista disponible.") }

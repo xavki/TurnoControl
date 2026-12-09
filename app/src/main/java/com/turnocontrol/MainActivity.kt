@@ -17,6 +17,7 @@ import androidx.navigation.compose.*
 import com.turnocontrol.data.accounts.AccountSwitchRestart
 import com.turnocontrol.ui.*
 import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
@@ -28,8 +29,16 @@ class MainActivity : ComponentActivity() {
     private val startupModel: StartupViewModel by viewModels()
     private val backupModel: BackupViewModel by viewModels()
     private val accountModel: AccountViewModel by viewModels()
+    @Inject lateinit var accountServices: AccountServices
+
+    override fun onStart() {
+        super.onStart()
+        accountServices.onForeground() // 0.4.0: synchronize on start and on return to the foreground (inert without a backend).
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        accountServices.listenForLocalChanges()
         enableEdgeToEdge()
         setContent {
             val theme by model.theme.collectAsStateWithLifecycle()
@@ -62,7 +71,7 @@ class MainActivity : ComponentActivity() {
                         LaunchedEffect(account.restartRequired) {
                             if (account.restartRequired) { accountModel.consumeRestart(); AccountSwitchRestart.restart(this@MainActivity) }
                         }
-                        TurnoApp(model, importModel, reviewModel, calendarModel, summaryModel, backupModel, accountModel)
+                        TurnoApp(model, importModel, reviewModel, calendarModel, summaryModel, backupModel, accountModel, accountServices)
                     }
                 }
             }
@@ -74,7 +83,7 @@ private val tabs = listOf("Calendario" to TurnoIcons.Calendar, "Resumen" to Turn
 
 @Composable
 fun TurnoApp(model: ConfigurationViewModel, importModel: ImportViewModel, reviewModel: ScheduleReviewViewModel, calendarModel: CalendarViewModel, summaryModel: SummaryViewModel, backupModel: BackupViewModel? = null,
-    accountModel: AccountViewModel? = null) {
+    accountModel: AccountViewModel? = null, accountServices: AccountServices? = null) {
     val state by model.state.collectAsStateWithLifecycle()
     val nav = rememberNavController()
     val entry by nav.currentBackStackEntryAsState()
@@ -110,7 +119,23 @@ fun TurnoApp(model: ConfigurationViewModel, importModel: ImportViewModel, review
                     account = accountModel, onAccount = { nav.navigate("Cuenta") { launchSingleTop = true } })
             }
             // Account options (informative while no provider exists; nothing here switches data).
-            accountModel?.let { account -> composable("Cuenta") { AccountScreen(account, onBack = { nav.popBackStack() }) } }
+            accountModel?.let { account -> composable("Cuenta") { AccountScreen(account, onBack = { nav.popBackStack() },
+                onConflicts = { nav.navigate("Conflictos") }, onReview = { nav.navigate("RevisarCopia") }, onLink = { nav.navigate("Vincular") }) } }
+            // 0.4.0: reached only from the account screen of a build with a backend.
+            accountServices?.let { services ->
+                composable("Conflictos") {
+                    val conflicts = androidx.lifecycle.viewmodel.compose.viewModel { ConflictsViewModel(services.conflictBackend()) }
+                    ConflictsScreen(conflicts, onBack = { nav.popBackStack() })
+                }
+                composable("RevisarCopia") {
+                    val review = androidx.lifecycle.viewmodel.compose.viewModel { LinkingViewModel(services.reviewBackend()) }
+                    LinkingScreen(review, onClose = { nav.popBackStack() }, title = REVIEW_TITLE, intro = REVIEW_INTRO)
+                }
+                composable("Vincular") {
+                    val linking = androidx.lifecycle.viewmodel.compose.viewModel { LinkingViewModel(services.linkingBackend()) }
+                    LinkingScreen(linking, onClose = { nav.popBackStack() })
+                }
+            }
             composable("Importar") { ImportScreen(importModel, reviewModel::clear, { document ->
                 reviewModel.prepare(document, state.draft.name, state.draft.alias)
                 nav.navigate("Revisar")

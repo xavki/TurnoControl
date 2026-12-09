@@ -19,6 +19,7 @@ import com.turnocontrol.domain.*
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import androidx.compose.ui.platform.testTag
 
 private val spanish = Locale.forLanguageTag("es")
 private fun LocalDate.short() = format(DateTimeFormatter.ofPattern("d MMM", spanish))
@@ -50,6 +51,13 @@ fun DayDetailScreen(model: CalendarViewModel, back: () -> Unit) {
                     kind.icon()?.let { Icon(it, contentDescription = null, tint = tint, modifier = Modifier.size(16.dp)) }
                     Text(kind.label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
                 }
+            }
+            // 0.4.0 §8: sick leave never leaves the device; say so (text, so TalkBack reads it too).
+            if (kind == DayKind.SICK_LEAVE && state.linked) {
+                Text("Solo en este dispositivo. Este día no se sincroniza.", style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("day-local-only"))
+                if (date in state.accountHasOtherVersion) Text("Tu cuenta tiene otra versión de este día.", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("day-other-version"))
             }
             if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             day?.takeIf { it.kind == DayKind.WORK }?.let {

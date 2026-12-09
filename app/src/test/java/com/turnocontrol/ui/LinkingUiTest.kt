@@ -175,10 +175,18 @@ class LinkingUiTest {
         assertTrue(again.state.first { it.phase == LinkingPhase.READY }.plan!!.entries.all { it.kind == LinkKind.ALREADY_IDENTICAL })
     }
 
-    @Test fun linkingIsNotReachableFromProductionWithoutRealAuthentication() {
+    /** 0.4.0: linking is reachable only from the account screen of a build with a backend; release has none (D4-9). */
+    @Test fun linkingIsOnlyReachableInABuildWithABackend() {
         assertNull(LinkingViewModel::class.java.getAnnotation(dagger.hilt.android.lifecycle.HiltViewModel::class.java)) // Not injectable.
         val app = File("src/main/java/com/turnocontrol/MainActivity.kt").readText()
-        assertFalse(app.contains("Linking")) // No route or shortcut.
+        val guarded = app.substringAfter("accountServices?.let { services ->")
+        assertTrue(guarded.contains("LinkingViewModel(services.linkingBackend())") && !app.substringBefore("accountServices?.let { services ->").contains("LinkingViewModel"))
         assertFalse(File("src/main/java/com/turnocontrol/ui/SettingsScreen.kt").readText().contains("Linking"))
+        val services = File("src/main/java/com/turnocontrol/ui/AccountServices.kt").readText()
+        assertTrue(services.contains("if (config.isConfigured) scheduler.onForeground()"))
+        // The account flows (and their link button) only appear when the backend is configured.
+        assertTrue(File("src/main/java/com/turnocontrol/ui/AccountUi.kt").readText().contains("if (state.providersAvailable && flows != null)"))
+        val gradle = File("build.gradle.kts").readText().substringAfter("getByName(\"release\")").substringBefore("}")
+        assertTrue(gradle.contains("buildConfigField(\"String\", \"BACKEND_URL\", \"\\\"\\\"\")"))
     }
 }

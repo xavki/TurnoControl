@@ -296,6 +296,27 @@ class AuthManager(
         }
     }
 
+    /**
+     * A fresh sign-in of the SAME account while authenticated (account deletion needs a sign-in of at most 10 minutes
+     * ago). The new session replaces the current one; another account is refused and its session discarded.
+     */
+    suspend fun reauthenticate(request: SignInRequest): AuthResult = lock.withLock {
+        val current = settled as? AuthState.Authenticated
+            ?: run { (request as? SignInRequest.Email)?.password?.fill('\u0000'); return@withLock AuthResult.Failure(AuthError.InvalidState) }
+        when (val result = attempt(request)) {
+            is AuthResult.Failure -> result
+            is AuthResult.Success -> if (result.session.identity.accountId != current.session.identity.accountId) {
+                runCatching { provider.signOut(result.session) }
+                AuthResult.Failure(AuthError.InvalidCredentials)
+            } else {
+                persistence?.save(result.session)
+                state = AuthState.Authenticated(result.session)
+                runCatching { provider.signOut(current.session) }
+                result
+            }
+        }
+    }
+
     /** Asks for the one-time code. Allowed in any state; it changes nothing locally. */
     suspend fun requestCode(email: String): AccountActionResult = provider.requestCode(email.trim())
 
