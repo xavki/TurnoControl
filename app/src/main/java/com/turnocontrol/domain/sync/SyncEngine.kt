@@ -81,7 +81,7 @@ object SyncEngine {
     }
 
     /** One synchronization pass: push the outbox, then pull until the cursor is current. */
-    fun sync(replica: Replica, transport: SyncTransport, batchSize: Int = BATCH_SIZE, pageSize: Int = PAGE_SIZE): SyncResult {
+    suspend fun sync(replica: Replica, transport: SyncTransport, batchSize: Int = BATCH_SIZE, pageSize: Int = PAGE_SIZE): SyncResult {
         // A database is bound to one account; its data is never sent to another one.
         val owner = try { transport.accountId } catch (e: SyncUnauthorizedException) { return SyncResult(replica, SyncStatus.AUTH_REQUIRED, e.message) }
         if (owner != replica.accountId) return SyncResult(replica, SyncStatus.ACCOUNT_MISMATCH, "La sesión pertenece a otra cuenta.")

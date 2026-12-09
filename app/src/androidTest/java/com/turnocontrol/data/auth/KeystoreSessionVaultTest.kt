@@ -6,6 +6,7 @@ import com.turnocontrol.domain.auth.AccountId
 import com.turnocontrol.domain.auth.AuthMethod
 import com.turnocontrol.domain.auth.AuthSession
 import com.turnocontrol.domain.auth.Identity
+import com.turnocontrol.domain.auth.SessionTokens
 import java.io.File
 import java.security.KeyStore
 import java.time.Instant
@@ -25,7 +26,7 @@ class KeystoreSessionVaultTest {
     private val b = AccountId.parse("00000000-0000-4000-8000-0000000007b2")!!
     private val dir = File(context.noBackupFilesDir, "sessions-instrumented-test")
     private val vault = EncryptedSessionVault(dir, KeystoreSessionCipher())
-    private fun session(account: AccountId, token: String) = AuthSession(Identity(account, AuthMethod.EMAIL, "a***@example.invalid"), token, Instant.parse("2030-01-01T00:00:00Z"))
+    private fun session(account: AccountId, token: String) = AuthSession(Identity(account, AuthMethod.EMAIL, "a***@example.invalid"), SessionTokens(token, "refresco-$token", "sesion-$token"), Instant.parse("2030-01-01T00:00:00Z"))
     private fun keystore() = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
     private fun aliases() = keystore().aliases().toList().filter { it.startsWith("turnocontrol-session-") }
 
@@ -33,7 +34,7 @@ class KeystoreSessionVaultTest {
 
     @Test fun createsAPerAccountKeyAndRoundTripsASession() {
         vault.save(session(a, "token-sintetico-a"))
-        assertEquals("token-sintetico-a", (vault.load(a) as SessionLoad.Found).session.handle)
+        assertEquals("token-sintetico-a", (vault.load(a) as SessionLoad.Found).session.tokens.accessToken)
         assertEquals(1, aliases().size)
         assertFalse(String(dir.listFiles()!!.single().readBytes(), Charsets.ISO_8859_1).contains("token-sintetico-a"))
     }
@@ -41,7 +42,7 @@ class KeystoreSessionVaultTest {
     @Test fun aRecreatedVaultRestoresTheSessionLikeAnAppRestart() {
         vault.save(session(a, "token-reinicio"))
         val afterRestart = EncryptedSessionVault(dir, KeystoreSessionCipher())
-        assertEquals("token-reinicio", (afterRestart.load(a) as SessionLoad.Found).session.handle)
+        assertEquals("token-reinicio", (afterRestart.load(a) as SessionLoad.Found).session.tokens.accessToken)
     }
 
     @Test fun accountBCannotReadAccountASession() {
@@ -75,8 +76,8 @@ class KeystoreSessionVaultTest {
     @Test fun eachAccountGetsItsOwnKey() {
         vault.save(session(a, "token-a")); vault.save(session(b, "token-b"))
         assertEquals(2, aliases().size)
-        assertEquals("token-a", (vault.load(a) as SessionLoad.Found).session.handle)
-        assertEquals("token-b", (vault.load(b) as SessionLoad.Found).session.handle)
+        assertEquals("token-a", (vault.load(a) as SessionLoad.Found).session.tokens.accessToken)
+        assertEquals("token-b", (vault.load(b) as SessionLoad.Found).session.tokens.accessToken)
     }
 
     @Test fun sessionFailuresNeverTouchTheCalendar() {

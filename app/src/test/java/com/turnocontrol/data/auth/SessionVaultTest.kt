@@ -50,8 +50,8 @@ class SessionVaultTest {
     private val cipher = JvmGcmCipher()
     private val dir get() = File(temporary.root, "nobackup/sessions")
     private val vault get() = EncryptedSessionVault(dir, cipher)
-    private fun session(account: AccountId, handle: String = "token-sintetico-${account.value.takeLast(1)}") =
-        AuthSession(Identity(account, AuthMethod.EMAIL, "a***@example.invalid"), handle, Instant.parse("2026-12-01T11:00:00Z"))
+    private fun session(account: AccountId, token: String = "token-sintetico-${account.value.takeLast(1)}") =
+        AuthSession(Identity(account, AuthMethod.EMAIL, "a***@example.invalid"), SessionTokens(token, "refresco-$token", "sesion-$token"), Instant.parse("2026-12-01T11:00:00Z"))
     private fun onlyFile() = dir.listFiles()!!.single { it.name.endsWith(".session") }
 
     @Test fun savesAndRestoresTheSameAccountOnly() {
@@ -68,9 +68,9 @@ class SessionVaultTest {
     @Test fun storedBytesContainNoPlaintextAndIvsAreNeverReused() {
         repeat(50) { vault.save(session(ACCOUNT_A, "token-secreto-$it")) }
         val bytes = String(onlyFile().readBytes(), Charsets.ISO_8859_1)
-        listOf("token-secreto", "example.invalid", ACCOUNT_A.value, "EMAIL").forEach { assertFalse(it, bytes.contains(it)) }
+        listOf("token-secreto", "refresco-", "sesion-", "example.invalid", ACCOUNT_A.value, "EMAIL").forEach { assertFalse(it, bytes.contains(it)) }
         assertEquals(cipher.ivs.size, cipher.ivs.distinct().size)
-        assertEquals("token-secreto-49", (vault.load(ACCOUNT_A) as SessionLoad.Found).session.handle) // Replacement keeps the latest.
+        assertEquals(session(ACCOUNT_A, "token-secreto-49"), (vault.load(ACCOUNT_A) as SessionLoad.Found).session) // Replacement keeps the latest pair.
     }
 
     @Test fun corruptedTruncatedOrUnknownFilesRequireSignIn() {
@@ -80,7 +80,8 @@ class SessionVaultTest {
         check(good.copyOf().also { it[it.size - 3] = (it[it.size - 3] + 1).toByte() }, UnreadableReason.CORRUPTED)
         check(good.copyOf(good.size / 2), UnreadableReason.CORRUPTED)
         check(good.copyOf().also { it[0] = 'X'.code.toByte() }, UnreadableReason.UNSUPPORTED_VERSION)
-        check(good.copyOf().also { it[4] = 2 }, UnreadableReason.UNSUPPORTED_VERSION)
+        check(good.copyOf().also { it[4] = 1 }, UnreadableReason.UNSUPPORTED_VERSION) // A 0.3.0 file (no token pair): sign in again.
+        check(good.copyOf().also { it[4] = 3 }, UnreadableReason.UNSUPPORTED_VERSION)
         check(ByteArray(0), UnreadableReason.CORRUPTED)
     }
 
@@ -96,11 +97,11 @@ class SessionVaultTest {
     @Test fun interruptedWritesKeepTheLastCompleteSession() {
         vault.save(session(ACCOUNT_A, "token-antiguo"))
         File(dir, onlyFile().name + ".tmp").writeBytes(byteArrayOf(1, 2, 3)) // A temporary file left by a crash.
-        assertEquals("token-antiguo", (vault.load(ACCOUNT_A) as SessionLoad.Found).session.handle)
+        assertEquals("token-antiguo", (vault.load(ACCOUNT_A) as SessionLoad.Found).session.tokens.accessToken)
         cipher.failEncrypt = true
         assertThrows(IllegalStateException::class.java) { vault.save(session(ACCOUNT_A, "token-nuevo")) }
         cipher.failEncrypt = false
-        assertEquals("token-antiguo", (vault.load(ACCOUNT_A) as SessionLoad.Found).session.handle)
+        assertEquals("token-antiguo", (vault.load(ACCOUNT_A) as SessionLoad.Found).session.tokens.accessToken)
     }
 
     @Test fun clearingIsIdempotentAndRemovesTheKey() {
@@ -139,11 +140,20 @@ class SessionVaultTest {
         // Restart while valid.
         val restored = restoreStoredSession(manager().also { }, vault, ACCOUNT_A)
         assertTrue((restored as SessionRestore.Restored).state is AuthState.Authenticated)
-        // Restart after expiry: identity known, no authorization until the same account renews.
-        now = now.plusSeconds(FakeAuthProvider.SESSION_SECONDS)
-        val expiredManager = manager()
-        assertEquals(ExpiryReason.EXPIRED, ((restoreStoredSession(expiredManager, vault, ACCOUNT_A) as SessionRestore.Restored).state as AuthState.SessionExpired).reason)
-        assertNull(expiredManager.authorize())
+        // Restart after the access token expired, offline: still signed in, nothing can be sent yet.
+        now = now.plusSeconds(FakeAuthProvider.SESSION_SECONDS + 1)
+        val stored = (vault.load(ACCOUNT_A) as SessionLoad.Found).session
+        val later = manager()
+        assertTrue((restoreStoredSession(later, vault, ACCOUNT_A) as SessionRestore.Restored).state is AuthState.Authenticated)
+        provider.offline = true
+        assertNull(later.authorize())
+        assertEquals(stored, (vault.load(ACCOUNT_A) as SessionLoad.Found).session) // The old pair stays for the retry.
+        // Back online: refreshed, and the new pair replaces the old one on disk.
+        provider.offline = false
+        assertNotNull(later.authorize())
+        val renewed = (vault.load(ACCOUNT_A) as SessionLoad.Found).session
+        assertNotEquals(stored.tokens, renewed.tokens)
+        assertEquals((later.state as AuthState.Authenticated).session, renewed)
         // Restart with an unreadable session: deleted, sign in again, still a guest.
         onlyFile().writeBytes(byteArrayOf(0))
         val broken = manager()

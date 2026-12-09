@@ -124,10 +124,22 @@ class AuthCoordinatorTest {
     }
 
     @Test fun expiredSessionIsDetectedWithoutTouchingStorage() = runTest {
-        val c = coordinator()
+        val fake = FakeAuthProvider { clockNow }
+        var issued: AuthSession? = null
+        val provider = object : AuthProvider by fake {
+            override suspend fun signIn(request: SignInRequest) = fake.signIn(request).also { issued = (it as? AuthResult.Success)?.session }
+        }
+        val c = coordinator(provider)
         c.restoreOnStart()
         c.signIn(SignInRequest.Email("ana@example.invalid", "clave-sintetica-a".toCharArray()))
+        // Time passing offline is not an expiry: the UI keeps showing the account.
         clockNow = clockNow.plusSeconds(FakeAuthProvider.SESSION_SECONDS + 1)
+        fake.offline = true
+        c.refreshValidity()
+        assertTrue(c.state.value is AccountUiState.Authenticated)
+        // Only the server ends it (e.g. 90 days of inactivity).
+        fake.offline = false
+        fake.expire(issued!!)
         c.refreshValidity()
         val state = c.state.value as AccountUiState.Expired
         assertEquals("a***@example.invalid", state.maskedEmail)

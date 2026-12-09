@@ -5,6 +5,7 @@ import java.math.BigDecimal
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.YearMonth
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -18,7 +19,7 @@ class SyncEngineTest {
         var token = server.signIn(account)
         fun put(key: RecordKey, value: LocalRecord?): EditKind = SyncEngine.edit(replica, key, value).also { replica = it.replica }.kind
         fun sync(batch: Int = SyncEngine.BATCH_SIZE, page: Int = SyncEngine.PAGE_SIZE, transport: SyncTransport = server.transport(token)) =
-            SyncEngine.sync(replica, transport, batch, page).also { replica = it.replica }
+            runBlocking { SyncEngine.sync(replica, transport, batch, page) }.also { replica = it.replica }
         fun resolve(key: RecordKey, resolution: Resolution) = SyncEngine.resolve(replica, key, resolution, today).also { replica = it.replica }
         fun day(date: String): PlannedDay? = key(date).let { k -> replica.records[k]?.let { SyncCodecs.localDay(k, it).day } }
     }
@@ -172,7 +173,7 @@ class SyncEngineTest {
             val devices = listOf("A", "B", "C").associateWith { id -> Replica("ana", id) to s.signIn("ana") }.toMutableMap()
             fun edit(id: String, date: String, text: String) { devices[id] = devices.getValue(id).let { (r, t) -> SyncEngine.edit(r, key(date), day(date, text)).replica to t } }
             edit("A", "2026-03-02", "08:00-16:00"); edit("B", "2026-03-03", "22:00-06:00"); edit("C", "2026-03-05", "08:00-12:00 / 16:00-20:00")
-            (order + order).forEach { id -> devices[id.toString()] = devices.getValue(id.toString()).let { (r, t) -> SyncEngine.sync(r, s.transport(t)).replica to t } }
+            (order + order).forEach { id -> devices[id.toString()] = devices.getValue(id.toString()).let { (r, t) -> runBlocking { SyncEngine.sync(r, s.transport(t)) }.replica to t } }
             val finals = devices.values.map { it.first.records }
             finals.zipWithNext().forEach { (x, y) -> assertEquals(x, y) }
             return s.records("ana").mapValues { it.value.payload }
@@ -218,7 +219,7 @@ class SyncEngineTest {
         var pulls = 0
         val real = server.transport(b.token)
         val flaky = object : SyncTransport by real {
-            override fun pull(since: Long, limit: Int): PullPage = if (++pulls == 2) throw SyncTransportException("corte") else real.pull(since, limit)
+            override suspend fun pull(since: Long, limit: Int): PullPage = if (++pulls == 2) throw SyncTransportException("corte") else real.pull(since, limit)
         }
         assertEquals(SyncStatus.INTERRUPTED, b.sync(page = 2, transport = flaky).status)
         assertEquals(2, b.replica.records.size) // First page committed with its cursor.
@@ -293,7 +294,7 @@ class SyncEngineTest {
         val transport = server.transport(a.token)
         val expiring = object : SyncTransport by transport {
             override val accountId = "ana"
-            override fun push(deviceId: String, changes: List<PushRequest>): List<PushResult> { server.revoke(a.token); return transport.push(deviceId, changes) }
+            override suspend fun push(deviceId: String, changes: List<PushRequest>): List<PushResult> { server.revoke(a.token); return transport.push(deviceId, changes) }
         }
         val result = a.sync(transport = expiring)
         assertEquals(SyncStatus.AUTH_REQUIRED, result.status)
@@ -316,7 +317,7 @@ class SyncEngineTest {
     @Test fun serverThatNeverAdvancesTheCursorInterruptsInsteadOfLooping() {
         val a = Device("ana", "A")
         val real = server.transport(a.token)
-        val stuck = object : SyncTransport by real { override fun pull(since: Long, limit: Int) = PullPage(emptyList(), since, hasMore = true) }
+        val stuck = object : SyncTransport by real { override suspend fun pull(since: Long, limit: Int) = PullPage(emptyList(), since, hasMore = true) }
         assertEquals(SyncStatus.INTERRUPTED, a.sync(transport = stuck).status)
     }
 
@@ -326,7 +327,7 @@ class SyncEngineTest {
         b.put(key("2026-03-02"), day("2026-03-02", "09:00-17:00"))
         val real = server.transport(b.token)
         val refusing = object : SyncTransport by real {
-            override fun push(deviceId: String, changes: List<PushRequest>) = changes.map { PushResult.Rejected(it.operationId, "Regla nueva del servidor.") }
+            override suspend fun push(deviceId: String, changes: List<PushRequest>) = changes.map { PushResult.Rejected(it.operationId, "Regla nueva del servidor.") }
         }
         b.sync(transport = refusing)
         assertEquals(ConflictKind.REJECTED, b.replica.conflicts.getValue(key("2026-03-02")).kind)

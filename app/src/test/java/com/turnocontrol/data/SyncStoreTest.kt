@@ -197,8 +197,8 @@ class SyncStoreTest {
         val real = server.transport(server.signIn("ana"))
         var edited = false
         val editing = object : SyncTransport by real {
-            override fun push(deviceId: String, changes: List<PushRequest>): List<PushResult> = real.push(deviceId, changes).also {
-                if (!edited) { edited = true; runBlocking { db.put(day("2026-12-02", "10:00-14:00")) } }
+            override suspend fun push(deviceId: String, changes: List<PushRequest>): List<PushResult> = real.push(deviceId, changes).also {
+                if (!edited) { edited = true; db.put(day("2026-12-02", "10:00-14:00")) }
             }
         }
         assertEquals(SyncStatus.COMPLETED, SyncStore(db).synchronize(editing).status)
@@ -213,7 +213,7 @@ class SyncStoreTest {
         db.put(day("2026-12-02", "08:00-16:00"))
         val real = server.transport(server.signIn("ana"))
         val racing = object : SyncTransport by real {
-            override fun pull(since: Long, limit: Int): PullPage { runBlocking { db.put(day("2026-12-05", "10:00-14:00")) }; return real.pull(since, limit) }
+            override suspend fun pull(since: Long, limit: Int): PullPage { db.put(day("2026-12-05", "10:00-14:00")); return real.pull(since, limit) }
         }
         // Each step reloads the state, so a concurrent edit is neither lost nor a reason to abort.
         assertEquals(SyncStatus.COMPLETED, SyncStore(db).synchronize(racing).status)
@@ -230,7 +230,7 @@ class SyncStoreTest {
         a.put(day("2026-12-02", "08:00-17:00")); SyncStore(a).synchronize(server.transport(ta))
         val real = server.transport(tb)
         val racing = object : SyncTransport by real {
-            override fun pull(since: Long, limit: Int): PullPage { runBlocking { b.put(absent("2026-12-02", DayKind.VACATION)) }; return real.pull(since, limit) }
+            override suspend fun pull(since: Long, limit: Int): PullPage { b.put(absent("2026-12-02", DayKind.VACATION)); return real.pull(since, limit) }
         }
         SyncStore(b).synchronize(racing)
         assertEquals("VERSION", b.sync().conflicts().single().kind)

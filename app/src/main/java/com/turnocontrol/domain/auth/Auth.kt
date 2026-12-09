@@ -4,20 +4,26 @@ import com.turnocontrol.domain.sync.PullPage
 import com.turnocontrol.domain.sync.PushRequest
 import com.turnocontrol.domain.sync.PushResult
 import com.turnocontrol.domain.sync.SyncTransport
+import com.turnocontrol.domain.sync.SyncTransportException
 import com.turnocontrol.domain.sync.SyncUnauthorizedException
+import java.time.Duration
 import java.time.Instant
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 
 /*
- * Authentication domain (TurnoControl 0.3.0, phase 4B.1). Pure Kotlin: no Google, Supabase or network dependency.
- * The real provider (Supabase Auth behind Credential Manager / email) implements [AuthProvider] later; tests use an
- * in-memory fake that lives in test sources only. Nothing here is wired into the production app yet.
+ * Authentication domain (TurnoControl 0.3.0 phase 4B.1; session model reworked in 0.4.0 phase 1, see
+ * docs/ARQUITECTURA_0.4.0.md §5). Pure Kotlin: no HTTP or Supabase dependency. The real provider (GoTrue behind the
+ * gateway, e-mail and password) implements [AuthProvider] later; tests use an in-memory fake in test sources only.
  *
  * Invariants:
  *  - An account id is the server-issued user id (a UUID), never something the user typed; it is validated on entry.
- *  - Passwords are CharArrays, cleared after use, never stored, never part of toString().
- *  - Only an [AuthState.Authenticated] session that its provider still reports valid can authorize synchronization.
+ *  - Passwords are CharArrays, cleared after use, never stored, never part of toString(). Tokens never appear in toString().
+ *  - Only the server can end a session: a rejected refresh token gives [AuthState.SessionExpired]. Time passing offline
+ *    never does; an expired access token only means [SessionValidity.NEEDS_REFRESH].
+ *  - Refreshes are serialized; a new token pair is persisted before it is used; after an uncertain refresh (timeout,
+ *    lost response) the SAME refresh token is retried (backend/deploy/oracle/ACCOUNT_LIFECYCLE.md §1).
  */
 
 /** Server-issued account identifier: a canonical lowercase UUID. Anything else is rejected. */
@@ -34,18 +40,23 @@ enum class AuthMethod { GOOGLE, EMAIL }
 /** Who is signed in. [maskedEmail] is for display only (e.g. "a***@e***.com"); it is never used for authorization. */
 data class Identity(val accountId: AccountId, val method: AuthMethod, val maskedEmail: String)
 
-/**
- * A provider session. [handle] is an opaque reference the provider understands (later: the encrypted token vault's
- * key), not a token; it is still redacted from [toString] so it never reaches logs.
- */
-class AuthSession(val identity: Identity, val handle: String, val expiresAt: Instant) {
+/** The provider's token pair. [sessionId] is the server session (JWT `session_id` claim), or empty if unknown. Never printed. */
+class SessionTokens(val accessToken: String, val refreshToken: String, val sessionId: String = "") {
+    init { require(accessToken.isNotEmpty() && refreshToken.isNotEmpty()) { "Faltan los tokens de la sesión." } }
+    override fun toString() = "SessionTokens(***)"
+    override fun equals(other: Any?) = other is SessionTokens && other.accessToken == accessToken && other.refreshToken == refreshToken && other.sessionId == sessionId
+    override fun hashCode() = 31 * (31 * accessToken.hashCode() + refreshToken.hashCode()) + sessionId.hashCode()
+}
+
+/** A provider session. [expiresAt] is the access token's expiry, not the session's: the server decides the latter. */
+class AuthSession(val identity: Identity, val tokens: SessionTokens, val expiresAt: Instant) {
     override fun toString() = "AuthSession(identity=$identity, expiresAt=$expiresAt)"
-    override fun equals(other: Any?) = other is AuthSession && other.identity == identity && other.handle == handle && other.expiresAt == expiresAt
-    override fun hashCode() = 31 * (31 * identity.hashCode() + handle.hashCode()) + expiresAt.hashCode()
+    override fun equals(other: Any?) = other is AuthSession && other.identity == identity && other.tokens == tokens && other.expiresAt == expiresAt
+    override fun hashCode() = 31 * (31 * identity.hashCode() + tokens.hashCode()) + expiresAt.hashCode()
 }
 
 sealed interface SignInRequest {
-    /** Native Google sign-in. The ID token is exchanged by the provider and never kept. */
+    /** Native Google sign-in (not offered in 0.4.0). The ID token is exchanged by the provider and never kept. */
     class Google(val idToken: String, val rawNonce: String) : SignInRequest { override fun toString() = "Google(***)" }
     /** The password is cleared by [AuthManager] after the attempt. */
     class Email(val email: String, val password: CharArray) : SignInRequest { override fun toString() = "Email(***)" }
@@ -67,15 +78,29 @@ sealed interface AuthResult {
     data class Failure(val error: AuthError) : AuthResult
 }
 
-enum class SessionValidity { VALID, EXPIRED, REVOKED }
+/**
+ * VALID and NEEDS_REFRESH are decided locally from the access token's expiry; EXPIRED and REVOKED only ever come from
+ * the server rejecting the refresh token.
+ */
+enum class SessionValidity { VALID, NEEDS_REFRESH, EXPIRED, REVOKED }
 enum class ExpiryReason { EXPIRED, REVOKED }
+
+/** Outcome of exchanging the refresh token. */
+sealed interface RefreshResult {
+    data class Refreshed(val session: AuthSession) : RefreshResult
+    /** The server refused the refresh token: inactivity or expiry, or revocation / reuse. The session is over. */
+    data class Rejected(val reason: ExpiryReason) : RefreshResult
+    /** No answer or an uncertain one (offline, timeout, lost response). Nothing changes; retry with the same token later. */
+    data object Unreachable : RefreshResult
+}
 
 /** Boundary to the real (later) or fake (tests) identity service. */
 interface AuthProvider {
     suspend fun signIn(request: SignInRequest): AuthResult
+    /** Exchanges [session]'s refresh token. Must not throw for network problems: they are [RefreshResult.Unreachable]. */
+    suspend fun refresh(session: AuthSession): RefreshResult
     /** Best effort and offline-safe: signing out locally never depends on the network. */
     suspend fun signOut(session: AuthSession)
-    fun validity(session: AuthSession, now: Instant): SessionValidity
 }
 
 /** Where sessions are kept between launches (encrypted; see data/auth). Never consulted for authorization. */
@@ -96,16 +121,22 @@ sealed interface AuthState {
     data class Failed(val error: AuthError, val fallback: AuthState) : AuthState
 }
 
-/** A session that may authorize synchronization right now. */
-class AuthorizedSession internal constructor(val session: AuthSession) { val accountId get() = session.identity.accountId }
+/** An account that may synchronize right now. The token itself is fetched fresh for every call (see [AuthManager.bind]). */
+class AuthorizedSession internal constructor(val accountId: AccountId)
 
 /**
- * Authentication state machine. All transitions are serialized; every one is explicit and tested. Storage switching
- * is coordinated by the caller (see data/accounts), never here.
+ * Authentication state machine. All transitions, refreshes included, are serialized by one lock; every one is explicit
+ * and tested. Storage switching is coordinated by the caller (see data/accounts), never here.
  */
-class AuthManager(private val provider: AuthProvider, private val persistence: SessionPersistence? = null, private val clock: () -> Instant = Instant::now) {
+class AuthManager(
+    private val provider: AuthProvider,
+    private val persistence: SessionPersistence? = null,
+    /** An access token this close to expiry is refreshed before use. */
+    private val refreshMargin: Duration = Duration.ofSeconds(60),
+    private val clock: () -> Instant = Instant::now,
+) {
     private val lock = Mutex()
-    var state: AuthState = AuthState.Guest
+    @Volatile var state: AuthState = AuthState.Guest
         private set
 
     /** Settled state: a failure reports its error once and then leaves the app in its fallback state. */
@@ -116,6 +147,10 @@ class AuthManager(private val provider: AuthProvider, private val persistence: S
     private suspend fun attempt(request: SignInRequest): AuthResult = try { provider.signIn(request) } finally {
         if (request is SignInRequest.Email) request.password.fill('\u0000')
     }
+
+    /** Local check only: never EXPIRED or REVOKED (those need the server). */
+    fun validity(session: AuthSession, now: Instant = clock()): SessionValidity =
+        if (now.isBefore(session.expiresAt.minus(refreshMargin))) SessionValidity.VALID else SessionValidity.NEEDS_REFRESH
 
     /** From guest, after a failure, or to renew an expired session of the SAME account. */
     suspend fun signIn(request: SignInRequest): AuthState = lock.withLock {
@@ -166,47 +201,109 @@ class AuthManager(private val provider: AuthProvider, private val persistence: S
         state
     }
 
-    /** Re-checks the session with the provider (expiry by time, revocation by the server). */
+    /**
+     * Exchanges the refresh token now (app start, return to the foreground, before synchronizing). Offline or
+     * uncertain: nothing changes and the session stays usable. Only a server rejection ends it.
+     */
     suspend fun refreshValidity(): AuthState = lock.withLock {
         val current = settled as? AuthState.Authenticated ?: return@withLock state
-        state = when (provider.validity(current.session, clock())) {
-            SessionValidity.VALID -> current
-            SessionValidity.EXPIRED -> AuthState.SessionExpired(current.session.identity, ExpiryReason.EXPIRED)
-            SessionValidity.REVOKED -> AuthState.SessionExpired(current.session.identity, ExpiryReason.REVOKED)
-                .also { persistence?.clear(current.session.identity.accountId) } // A revoked session is never kept.
-        }
+        refreshLocked(current)
         state
     }
 
     /**
-     * App start with a session read back from storage. Only from guest. An expired session waits for renewal of the
-     * same account; a revoked one is deleted. Neither authorizes anything.
+     * App start with a session read back from storage. Only from guest. No network: the session is restored as it was,
+     * even if its access token already expired (it is refreshed before use). A revoked or expired session is detected
+     * by the next refresh, never by the clock.
      */
     suspend fun restore(session: AuthSession): AuthState = lock.withLock {
         if (settled != AuthState.Guest) return@withLock state
-        state = when (provider.validity(session, clock())) {
-            SessionValidity.VALID -> AuthState.Authenticated(session)
-            SessionValidity.EXPIRED -> AuthState.SessionExpired(session.identity, ExpiryReason.EXPIRED)
-            SessionValidity.REVOKED -> AuthState.SessionExpired(session.identity, ExpiryReason.REVOKED).also { persistence?.clear(session.identity.accountId) }
-        }
+        state = AuthState.Authenticated(session)
         state
     }
 
-    /** The only way to obtain a session that may authorize synchronization. Null unless authenticated and valid now. */
+    /** The only way to obtain permission to synchronize. Null unless authenticated with a usable (or refreshable) session. */
     suspend fun authorize(): AuthorizedSession? = lock.withLock {
         val current = settled as? AuthState.Authenticated ?: return@withLock null
-        if (provider.validity(current.session, clock()) != SessionValidity.VALID) return@withLock null
-        AuthorizedSession(current.session)
+        val usable = if (validity(current.session) == SessionValidity.VALID) current.session else refreshLocked(current) ?: return@withLock null
+        AuthorizedSession(usable.identity.accountId)
     }
 
-    /** Wraps a transport so every call re-checks that this exact session is still valid (expiry, revocation). */
-    fun bind(authorized: AuthorizedSession, transport: SyncTransport): SyncTransport = object : SyncTransport {
-        private fun check() {
-            if (provider.validity(authorized.session, clock()) != SessionValidity.VALID) throw SyncUnauthorizedException()
+    /**
+     * One refresh, under [lock]. Returns the usable session, or null when the server is unreachable (state unchanged:
+     * the old refresh token stays stored and is retried next time) or rejected the token (state: SessionExpired).
+     */
+    private suspend fun refreshLocked(current: AuthState.Authenticated): AuthSession? {
+        val identity = current.session.identity
+        return when (val result = provider.refresh(current.session)) {
+            is RefreshResult.Refreshed -> {
+                if (result.session.identity.accountId != identity.accountId) { // A refresh can never change the account.
+                    expireLocked(identity, ExpiryReason.REVOKED); return null
+                }
+                persistence?.save(result.session) // Persisted before anyone can use the new pair.
+                state = AuthState.Authenticated(result.session)
+                result.session
+            }
+            is RefreshResult.Rejected -> { expireLocked(identity, result.reason); null }
+            RefreshResult.Unreachable -> null
         }
-        // The owner is the authenticated account, never an id taken from the request or the database.
-        override val accountId: String get() { check(); return authorized.accountId.value }
-        override fun push(deviceId: String, changes: List<PushRequest>): List<PushResult> { check(); return transport.push(deviceId, changes) }
-        override fun pull(since: Long, limit: Int): PullPage { check(); return transport.pull(since, limit) }
     }
+
+    private fun expireLocked(identity: Identity, reason: ExpiryReason) {
+        state = AuthState.SessionExpired(identity, reason)
+        if (reason == ExpiryReason.REVOKED) persistence?.clear(identity.accountId) // A revoked session is never kept.
+    }
+
+    /** The access token to send now for [account], refreshing first if needed. Throws instead of returning a stale token. */
+    private suspend fun currentToken(account: AccountId, rejected: String? = null): String = lock.withLock {
+        val current = settled as? AuthState.Authenticated
+        if (current == null || current.session.identity.accountId != account) throw SyncUnauthorizedException()
+        // Another caller may already have refreshed while this one waited for the lock: then its token is used.
+        val stale = current.session.tokens.accessToken == rejected
+        if (!stale && validity(current.session) == SessionValidity.VALID) return@withLock current.session.tokens.accessToken
+        val refreshed = refreshLocked(current)
+        when {
+            refreshed != null -> refreshed.tokens.accessToken
+            state is AuthState.SessionExpired -> throw SyncUnauthorizedException()
+            else -> throw SyncTransportException("Sin conexión con el servidor.")
+        }
+    }
+
+    private suspend fun expireAfterRepeatedRejection(account: AccountId) = lock.withLock {
+        val current = settled as? AuthState.Authenticated ?: return@withLock
+        if (current.session.identity.accountId == account) expireLocked(current.session.identity, ExpiryReason.EXPIRED)
+    }
+
+    /**
+     * A transport for [authorized]'s account. Every call fetches the current access token (refreshing first if
+     * needed) and builds the real transport with it through [connect]. A 401 triggers one refresh and one retry; a
+     * second 401 ends the session. Each call is cancellable and bounded by [callTimeout].
+     */
+    fun bind(authorized: AuthorizedSession, callTimeout: Duration = Duration.ofSeconds(30), connect: (accessToken: String) -> SyncTransport): SyncTransport = object : SyncTransport {
+        private val account = authorized.accountId
+
+        private suspend fun <T> call(block: suspend (SyncTransport) -> T): T {
+            val token = currentToken(account)
+            return try { bounded { block(connect(token)) } } catch (e: SyncUnauthorizedException) {
+                val renewed = currentToken(account, rejected = token)
+                try { bounded { block(connect(renewed)) } } catch (again: SyncUnauthorizedException) { expireAfterRepeatedRejection(account); throw again }
+            }
+        }
+
+        private suspend fun <T> bounded(block: suspend () -> T): T =
+            withTimeoutOrNull(callTimeout.toMillis()) { block() } ?: throw SyncTransportException("El servidor no respondió a tiempo.")
+
+        // The owner is the authenticated account, never an id taken from the request or the database.
+        override val accountId: String get() {
+            val current = (state as? AuthState.Failed)?.fallback ?: state
+            if (current !is AuthState.Authenticated || current.session.identity.accountId != account) throw SyncUnauthorizedException()
+            return account.value
+        }
+        override suspend fun push(deviceId: String, changes: List<PushRequest>): List<PushResult> = call { it.push(deviceId, changes) }
+        override suspend fun pull(since: Long, limit: Int): PullPage = call { it.pull(since, limit) }
+    }
+
+    /** For transports that carry their own credentials (tests): the session checks still apply. */
+    fun bind(authorized: AuthorizedSession, transport: SyncTransport, callTimeout: Duration = Duration.ofSeconds(30)): SyncTransport =
+        bind(authorized, callTimeout) { transport }
 }

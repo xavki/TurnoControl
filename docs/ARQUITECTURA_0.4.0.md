@@ -1,6 +1,6 @@
 # TurnoControl 0.4.0: cuentas y sincronización
 
-Estado: **diseño aprobado por fases; nada de este documento está implementado salvo donde se indica.** Fecha: 2026-11-26.
+Estado: **diseño aprobado por fases; el avance de cada fase está en §17.** Fecha: 2026-11-26 (actualizado el 2026-12-09).
 Base: `main` en `6a99e59` (tag `v0.3.0` en `4c7c15b`). Sustituye, para la 0.4.0, a `docs/ARQUITECTURA_0.3.0_AUTENTICACION.md`, que se conserva como historial.
 
 Marcas: **[V]** verificado en el código o en las pruebas; **[NV]** pendiente de verificar; **[P]** propuesta.
@@ -87,7 +87,7 @@ Sin dominio no hay enlaces que abran la app (App Links). Por eso todo el flujo u
 - La contraseña es un `CharArray` que se borra tras el intento **[V]** (`AuthManager.attempt`).
 
 ## 5. Sesión
-### 5.1 Qué se guarda [P] (corrige el hallazgo A1 de la auditoría)
+### 5.1 Qué se guarda [V] (corrige el hallazgo A1 de la auditoría)
 `EncryptedSessionVault` pasa al formato `VERSION = 2`. El contenido cifrado incluye, además de lo actual:
 - `accessToken` y su caducidad (`expiresAt`);
 - `refreshToken`;
@@ -95,7 +95,7 @@ Sin dominio no hay enlaces que abran la app (App Links). Por eso todo el flujo u
 
 Un archivo de `VERSION = 1` se trata como «inicia sesión de nuevo», sin tocar los datos. En producción no existe ninguno: la 0.3.0 no tiene proveedor.
 
-### 5.2 Validez [P] (corrige A2)
+### 5.2 Validez [V] (corrige A2)
 `SessionValidity` pasa a ser:
 - `VALID`: token de acceso vigente;
 - `NEEDS_REFRESH`: token de acceso caducado o a punto de caducar, refresh token aún no rechazado. **La sesión sigue activa y los datos visibles**; la sincronización renueva antes de llamar;
@@ -111,7 +111,7 @@ Solo una respuesta del servidor puede producir `EXPIRED` o `REVOKED`. El paso de
 - `401` en una RPC: una renovación y un reintento; si vuelve a fallar, `SessionExpired`.
 
 ### 5.4 Inactividad de 90 días
-En el servidor: `GOTRUE_SESSIONS_INACTIVITY_TIMEOUT=2160h` **[NV: confirmar el nombre y el efecto en GoTrue v2.198 en la pila local]**. La app no aplica un límite propio: obedece al rechazo del refresh token.
+En el servidor: `GOTRUE_SESSIONS_INACTIVITY_TIMEOUT=2160h` (`TURNO_SESSIONS_INACTIVITY_TIMEOUT`, obligatorio, sin valor por defecto). **[V, 2026-11-26]** Validado en la pila local con GoTrue v2.198 y un valor de 60 s: renovar a los 20 s da 200; renovar tras 75 s sin actividad da `400` con `error_code: session_expired` («Session Expired (Inactivity)»). El cliente HTTP (fase 3) traduce `session_expired` a `RefreshResult.Rejected(EXPIRED)`. La app no aplica un límite propio: obedece al rechazo del refresh token.
 
 ### 5.5 Transporte
 `SyncTransport.push` y `pull` pasan a ser `suspend`, cancelables y con timeout (corrige M1). `AuthManager.bind` comprueba la validez y renueva si hace falta antes de cada llamada.
@@ -212,7 +212,7 @@ Hasta entonces, el cliente HTTP se compila y se prueba en la JVM, pero producci�
 | Cambio | Fase |
 |---|---|
 | `GOTRUE_JWT_EXP: ${TURNO_JWT_EXPIRY:?…}` y `TURNO_JWT_EXPIRY=900` (sin valor por defecto; hallazgo B5) | 1 (preparado en el repo; desplegado en la 7) |
-| `GOTRUE_SESSIONS_INACTIVITY_TIMEOUT=2160h` (D4-7) | 1 (validado en la pila local) |
+| `GOTRUE_SESSIONS_INACTIVITY_TIMEOUT=2160h` (D4-7) | 1 (preparado y validado en la pila local; desplegado en la 7) |
 | Migración: `day_error` rechaza `SICK_LEAVE` (D4-1) | 5 |
 | Límite de peticiones a las RPC en el proxy (M2) | 7 |
 | `GOTRUE_MAILER_OTP_EXP=900` y `GOTRUE_RATE_LIMIT_VERIFY` a 10 (§4.2) | 3 (validado en la pila local) |
@@ -260,3 +260,8 @@ Hasta entonces, el cliente HTTP se compila y se prueba en la JVM, pero producci�
 - D-A6: supabase-kt descartado (D4-5).
 - D-A8: el borrado de cuenta entra en la 0.4.0.
 - Google (§3 de aquel documento): fuera de la 0.4.0.
+
+## 17. Registro de implementación
+| Fase | Estado | Evidencia |
+|---|---|---|
+| 1 | **Hecha (2026-12-09)** | `AuthManagerTest`: `expiringOfflineNeverEndsTheSession`, `anUncertainRefreshIsRetriedWithTheSameRefreshToken`, `concurrentCallsShareASingleRefresh`, `callsAreBoundedByATimeoutAndCancellable`, `a401IsRefreshedAndRetriedOnceAndASecondOneEndsTheSession`, `theNewPairIsPersistedBeforeItIsUsed`. Sesión en formato 2 (`EncryptedSessionVault`). `compose.yaml` sin valores por defecto para `TURNO_JWT_EXPIRY` y `TURNO_SESSIONS_INACTIVITY_TIMEOUT`. 391 tests JVM en verde; lint sin errores |

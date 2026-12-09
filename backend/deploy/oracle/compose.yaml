@@ -101,9 +101,10 @@ services:
       GOTRUE_URI_ALLOW_LIST: ${TURNO_REDIRECT_ALLOW_LIST:-}
       GOTRUE_DISABLE_SIGNUP: ${TURNO_DISABLE_SIGNUP:-true}
 
-      # JWT: HS256 with a server-only secret, shared with PostgREST. 1-hour access tokens.
+      # JWT: HS256 with a server-only secret, shared with PostgREST. 15-minute access tokens (TURNO_JWT_EXPIRY=900):
+      # no default on purpose, so a missing value fails at start instead of silently issuing 1-hour tokens.
       GOTRUE_JWT_SECRET: ${TURNO_JWT_SECRET:?set TURNO_JWT_SECRET in .env}
-      GOTRUE_JWT_EXP: ${TURNO_JWT_EXPIRY:-3600}
+      GOTRUE_JWT_EXP: ${TURNO_JWT_EXPIRY:?set TURNO_JWT_EXPIRY in .env (900)}
       GOTRUE_JWT_AUD: authenticated
       # REQUIRED despite GoTrue's "DEPRECATION NOTICE ... not supported" log line: without it the access token carries
       # no `role` claim and PostgREST rejects every session (verified in 5F.1C stage 0). Keep until a GoTrue upgrade
@@ -118,6 +119,10 @@ services:
       # after a theft signal. Lost responses, crashes mid-refresh and concurrent refreshes stay recoverable at 0 because
       # GoTrue answers a retry of the active token's PARENT with the active token (tests/refresh-token-policy-test.sh).
       GOTRUE_SECURITY_REFRESH_TOKEN_REUSE_INTERVAL: ${TURNO_REFRESH_TOKEN_REUSE_INTERVAL:-0}
+      # A session (and its refresh token) ends after 90 days without a refresh (owner decision D4-7, 0.4.0). No absolute
+      # maximum (GOTRUE_SESSIONS_TIMEBOX unset). Verified on v2.198 in the local stack: after the timeout a refresh gets
+      # 400 error_code=session_expired (docs/ARQUITECTURA_0.4.0.md §5.4). No default: a missing value fails at start.
+      GOTRUE_SESSIONS_INACTIVITY_TIMEOUT: ${TURNO_SESSIONS_INACTIVITY_TIMEOUT:?set TURNO_SESSIONS_INACTIVITY_TIMEOUT in .env (2160h)}
       GOTRUE_SECURITY_UPDATE_PASSWORD_REQUIRE_REAUTHENTICATION: "true"
       GOTRUE_PASSWORD_MIN_LENGTH: ${TURNO_PASSWORD_MIN_LENGTH:-10}
 
@@ -189,7 +194,7 @@ services:
       PGRST_JWT_SECRET: ${TURNO_JWT_SECRET}
       PGRST_JWT_AUD: authenticated
       PGRST_DB_USE_LEGACY_GUCS: "false"
-      PGRST_APP_SETTINGS_JWT_EXP: ${TURNO_JWT_EXPIRY:-3600}
+      PGRST_APP_SETTINGS_JWT_EXP: ${TURNO_JWT_EXPIRY:?set TURNO_JWT_EXPIRY in .env (900)}
       PGRST_OPENAPI_MODE: disabled
       PGRST_DB_MAX_ROWS: "1000"
       PGRST_DB_POOL: "10"

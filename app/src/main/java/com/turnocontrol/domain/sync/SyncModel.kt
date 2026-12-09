@@ -80,12 +80,15 @@ data class PullPage(val changes: List<RemoteRecord>, val nextCursor: Long, val h
 open class SyncTransportException(message: String) : Exception(message)
 class SyncUnauthorizedException : SyncTransportException("Sesión no válida o caducada.")
 
-/** Future Supabase RPC boundary. One transport is bound to one authenticated account. */
+/**
+ * Boundary to the `sync_push` / `sync_pull` RPCs. One transport is bound to one authenticated account. Calls suspend
+ * and must be cancellable; timeouts are applied by the caller ([com.turnocontrol.domain.auth.AuthManager.bind]).
+ */
 interface SyncTransport {
     /** Account of the session, as established by the server, never by the client. */
     val accountId: String
-    fun push(deviceId: String, changes: List<PushRequest>): List<PushResult>
-    fun pull(since: Long, limit: Int): PullPage
+    suspend fun push(deviceId: String, changes: List<PushRequest>): List<PushResult>
+    suspend fun pull(since: Long, limit: Int): PullPage
 }
 
 enum class ConflictKind {

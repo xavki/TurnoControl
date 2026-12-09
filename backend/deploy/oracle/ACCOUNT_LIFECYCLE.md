@@ -5,10 +5,10 @@ Estado: implementado y probado en local (PostgreSQL 16, imagen de Supabase y pil
 ## 1. Sesiones
 | Parámetro | Valor | Evidencia |
 |---|---|---|
-| Duración del token de acceso | 900 s (15 min) | Caducidad real verificada en staging ARM64; el refresh token recupera la sesión |
+| Duración del token de acceso | 900 s (15 min), `TURNO_JWT_EXPIRY` obligatorio (sin valor por defecto desde la 0.4.0) | Caducidad real verificada en staging ARM64; el refresh token recupera la sesión |
 | Rotación de refresh tokens | Activada | `tests/refresh-token-policy-test.sh` |
 | Intervalo de reutilización | **0 s** (`TURNO_REFRESH_TOKEN_REUSE_INTERVAL`) | Probado con 0, 2 y 10 s |
-| Inactividad máxima o duración máxima de sesión | Sin configurar (decisión del propietario) | Con 1, 30, 90 y 400 días sin conexión la renovación funciona |
+| Inactividad máxima | **90 días** (`TURNO_SESSIONS_INACTIVITY_TIMEOUT=2160h`, decisión D4-7 de la 0.4.0). Sin duración máxima absoluta | Validado en la pila local con 60 s: tras la inactividad, la renovación da `400 session_expired`. Antes de esta decisión, con 1, 30, 90 y 400 días sin conexión la renovación funcionaba |
 
 **Por qué 0.** Con un intervalo mayor que cero, el último token de una familia revocada sigue funcionando durante esos segundos después de detectar la reutilización (observado con 10 s). Con 0, la familia se revoca al instante, y aun así todo lo normal se recupera, porque GoTrue responde al reintento con el **padre** del token activo devolviendo ese token activo:
 

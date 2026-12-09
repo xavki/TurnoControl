@@ -43,8 +43,8 @@ class FakeSyncServer(private val today: () -> LocalDate) {
 
     fun transport(token: String): SyncTransport = object : SyncTransport {
         override val accountId: String get() = sessions[token] ?: throw SyncUnauthorizedException()
-        override fun push(deviceId: String, changes: List<PushRequest>) = this@FakeSyncServer.push(token, deviceId, changes)
-        override fun pull(since: Long, limit: Int) = this@FakeSyncServer.pull(token, since, limit)
+        override suspend fun push(deviceId: String, changes: List<PushRequest>) = this@FakeSyncServer.push(token, deviceId, changes)
+        override suspend fun pull(since: Long, limit: Int) = this@FakeSyncServer.pull(token, since, limit)
     }
 
     /** [claimedOwner] models a forged owner field in a request: it is never trusted, and a mismatch is refused. */

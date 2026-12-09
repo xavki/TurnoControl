@@ -9,19 +9,18 @@ import com.turnocontrol.domain.auth.AuthManager
 import com.turnocontrol.domain.auth.AuthProvider
 import com.turnocontrol.domain.auth.AuthResult
 import com.turnocontrol.domain.auth.AuthSession
-import com.turnocontrol.domain.auth.SessionValidity
+import com.turnocontrol.domain.auth.RefreshResult
 import com.turnocontrol.domain.auth.SignInRequest
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
-import java.time.Instant
 import javax.inject.Singleton
 
 /*
- * Phase 5E.1. No Google or email backend exists yet (that is phase 5F.1, pending Supabase/Credential Manager setup
- * with the owner's explicit approval), so production gets an [AuthProvider] that can never succeed: every attempt is
+ * Phase 5E.1 (still true in 0.4.0 phase 1). No e-mail backend client is wired yet (0.4.0 phase 3; e-mail and password
+ * only, decision D4-3), so production gets an [AuthProvider] that can never succeed: every attempt is
  * a deterministic, offline failure. This keeps AuthManager/AuthCoordinator fully wired end-to-end in production -
  * ready for a real provider to be swapped in later without touching this module's shape - while guaranteeing nobody
  * can sign in for real today. The account UI's own `providersAvailable = false` is a second, independent gate: even
@@ -29,8 +28,8 @@ import javax.inject.Singleton
  */
 private object UnconfiguredAuthProvider : AuthProvider {
     override suspend fun signIn(request: SignInRequest): AuthResult = AuthResult.Failure(AuthError.Unknown("provider_not_configured"))
+    override suspend fun refresh(session: AuthSession): RefreshResult = RefreshResult.Unreachable
     override suspend fun signOut(session: AuthSession) = Unit
-    override fun validity(session: AuthSession, now: Instant): SessionValidity = SessionValidity.REVOKED
 }
 
 @Module @InstallIn(SingletonComponent::class)
