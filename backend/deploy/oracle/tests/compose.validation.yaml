@@ -15,6 +15,10 @@ services:
     container_name: turnocontrol-validation-5f1c0-rest
     labels:
       turnocontrol.validation: "5f1c0"
+  turnocontrol-recover-guard:
+    container_name: turnocontrol-validation-5f1c0-recover-guard
+    labels:
+      turnocontrol.validation: "5f1c0"
   turnocontrol-gateway:
     container_name: turnocontrol-validation-5f1c0-gateway
     labels:

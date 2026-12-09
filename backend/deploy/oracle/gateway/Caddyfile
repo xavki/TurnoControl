@@ -59,9 +59,10 @@
 	}
 
 	# Account enumeration (0.4.0 §4.2, verified in the local stack): GoTrue answers /recover with 429 to a second request
-	# within 60 s and with 500 when the e-mail cannot be sent, but ONLY when the account exists. Every answer is therefore
-	# replaced by the same `200 {}`. The app waits 60 s before offering "Reenviar código"; operators see failures in the
-	# GoTrue log, never the client.
+	# within 60 s and with 500 when the e-mail cannot be sent, and takes longer (it sends the e-mail), but ONLY when the
+	# account exists. /recover therefore goes to the recover guard, which answers `200 {}` after a fixed delay and hands
+	# the request to GoTrue in the background. The answer is also normalized here in case the guard is bypassed by a
+	# configuration mistake. The app waits 60 s before offering "Reenviar código".
 	@recover {
 		method POST
 		path /auth/v1/recover
@@ -69,7 +70,7 @@
 	}
 	handle @recover {
 		uri strip_prefix /auth/v1
-		reverse_proxy turnocontrol-auth:9999 {
+		reverse_proxy turnocontrol-recover-guard:8080 {
 			header_up X-Turno-Client-Ip {client_ip}
 			handle_response {
 				header Content-Type application/json

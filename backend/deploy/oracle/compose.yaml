@@ -225,6 +225,35 @@ services:
     cap_drop: [ALL]
     logging: *logging
 
+  # Constant-time answer for /auth/v1/recover (0.4.0 §4.2): the response time must not reveal whether an account
+  # exists. Standard-library Python, internal network only, nothing published, nothing logged.
+  turnocontrol-recover-guard:
+    container_name: turnocontrol-recover-guard
+    image: python:3.13-alpine@sha256:758d04216452bb905dc25d2c34792b88c111eb4306b754a4cabb655293fca8a5
+    restart: unless-stopped
+    depends_on:
+      turnocontrol-auth:
+        condition: service_healthy
+    networks: [turnocontrol_internal]
+    command: ["python", "-u", "/app/guard.py"]
+    volumes:
+      - ./gateway/recover-guard:/app:ro
+    environment:
+      TURNO_RECOVER_FLOOR_MS: ${TURNO_RECOVER_FLOOR_MS:-1500}
+    user: "65534:65534"
+    read_only: true
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    mem_limit: 64m
+    cpus: 0.25
+    pids_limit: 32
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    logging: *logging
+
   turnocontrol-gateway:
     container_name: turnocontrol-gateway
     image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
@@ -233,6 +262,8 @@ services:
       turnocontrol-auth:
         condition: service_healthy
       turnocontrol-rest:
+        condition: service_healthy
+      turnocontrol-recover-guard:
         condition: service_healthy
     networks: [turnocontrol_internal, turnocontrol_edge]
     ports:

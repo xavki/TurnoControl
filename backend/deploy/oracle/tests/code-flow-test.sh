@@ -90,13 +90,16 @@ shape "$E2" > "$WORK/a1"; shape "$NOBODY" > "$WORK/b1"; shape "$E2" > "$WORK/a2"
 check "misma respuesta (estado, cabeceras y cuerpo), exista o no" "$(cmp -s "$WORK/a1" "$WORK/b1" && echo igual)" igual
 check "misma respuesta en el segundo intento antes de 60 s (GoTrue daría 429 solo si existe)" "$(cmp -s "$WORK/a2" "$WORK/b2" && cmp -s "$WORK/a1" "$WORK/a2" && echo igual)" igual
 check "el límite de 60 s por usuario sigue aplicándose (un solo correo)" "$(mail_count "$E2")" 1
-# Timing: measured and reported, not asserted (see §4.2: GoTrue sends the e-mail synchronously).
+# Timing: the recover guard answers after a fixed delay whether or not the account exists (0.4.0 §4.2).
 tex=""; tno=""
-for i in 1 2 3 4; do
+for i in 1 2 3 4 5 6; do
   e=$(account); tex="$tex $(curl -s -o /dev/null -w '%{time_total}' -m 15 -X POST "$BASE/auth/v1/recover" -H "apikey: $KEY" -H 'Content-Type: application/json' -d "{\"email\":\"$e\"}")"
   tno="$tno $(curl -s -o /dev/null -w '%{time_total}' -m 15 -X POST "$BASE/auth/v1/recover" -H "apikey: $KEY" -H 'Content-Type: application/json' -d "{\"email\":\"$(addr)\"}")"
 done
 med() { echo "$@" | tr ' ' '\n' | grep . | sort -n | awk '{a[NR]=$1} END {printf "%.0f", 1000 * (NR % 2 ? a[(NR+1)/2] : (a[NR/2] + a[NR/2+1]) / 2)}'; }
+mex=$(med $tex); mno=$(med $tno)
+check "tiempo de /recover igual exista o no la cuenta (diferencia de medianas < 25 ms)" "$(( (mex > mno ? mex - mno : mno - mex) < 25 ))" 1
+check "tiempo de /recover no menor que el suelo fijo (1,5 s)" "$(( mex >= 1450 && mno >= 1450 ))" 1
 note "tiempo de /recover (mediana, ms): cuenta existente $(med $tex), inexistente $(med $tno)"
 
 # ---------- 5. /verify attempts per IP (LAST). Measured on v2.198: a fixed burst of 30 per IP, then the configured rate

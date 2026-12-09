@@ -30,13 +30,13 @@ c = json.load(open(sys.argv[1]))
 s, nets = c["services"], c["networks"]
 def out(name, cond): print(("PASS  " if cond else "FAIL  ") + name)
 out("proyecto Compose = turnocontrol", c.get("name") == "turnocontrol")
-out("exactamente 4 servicios", sorted(s) == ["turnocontrol-auth", "turnocontrol-db", "turnocontrol-gateway", "turnocontrol-rest"])
-for n in ("turnocontrol-db", "turnocontrol-auth", "turnocontrol-rest"):
+out("exactamente 5 servicios", sorted(s) == ["turnocontrol-auth", "turnocontrol-db", "turnocontrol-gateway", "turnocontrol-recover-guard", "turnocontrol-rest"])
+for n in ("turnocontrol-db", "turnocontrol-auth", "turnocontrol-rest", "turnocontrol-recover-guard"):
     out(f"{n}: sin puertos publicados", not s[n].get("ports"))
 gw = s["turnocontrol-gateway"].get("ports", [])
 out("gateway: un único puerto, solo en 127.0.0.1", len(gw) == 1 and gw[0].get("host_ip") == "127.0.0.1")
 internal = {k for k, v in nets.items() if v.get("internal")}
-for n in ("turnocontrol-db", "turnocontrol-rest"):
+for n in ("turnocontrol-db", "turnocontrol-rest", "turnocontrol-recover-guard"):
     out(f"{n}: solo redes internal", set(s[n]["networks"]) <= internal and len(s[n]["networks"]) > 0)
 out("ninguna red ajena (todas turnocontrol_*)", all(v.get("name", k).startswith("turnocontrol_") and not v.get("external") for k, v in nets.items()))
 out("ningún volumen ajeno (todos turnocontrol_*)", all(v.get("name", k).startswith("turnocontrol_") and not v.get("external") for k, v in c["volumes"].items()))
@@ -119,7 +119,7 @@ check "plantillas de correo con código y sin enlace" 'for f in recovery reauthe
 check "intervalo de reutilización de refresh tokens por defecto 0" 'grep -q "REFRESH_TOKEN_REUSE_INTERVAL:-0}" "$HERE/compose.yaml"'
 check "la migración de borrado no da BYPASSRLS ni privilegios sobre auth a turno_owner" '! grep -Eiq "(grant [a-z ,()_]+ on auth\.[a-z_]+ to turno_owner|alter role turno_owner)" "$BACKEND/supabase/migrations/20261125000000_account_deletion.sql"'
 check "el simulacro comprueba el descifrado antes de crear nada" 'grep -q "no descifra la copia" "$HERE/scripts/restore-drill.sh"'
-check "override de validación: ningún nombre de producción" '! grep -nE "^\s+(container_name|name): turnocontrol(-db|-auth|-rest|-gateway|_internal|_egress|_edge|_pgdata|_db_config|_gateway_data|_gateway_config)\s*$" "$HERE/tests/compose.validation.yaml" && [ "$(grep -cE "^\s+(container_name|name): turnocontrol-validation-5f1c0" "$HERE/tests/compose.validation.yaml")" = 12 ]'
+check "override de validación: ningún nombre de producción" '! grep -nE "^\s+(container_name|name): turnocontrol(-db|-auth|-rest|-gateway|_internal|_egress|_edge|_pgdata|_db_config|_gateway_data|_gateway_config)\s*$" "$HERE/tests/compose.validation.yaml" && [ "$(grep -cE "^\s+(container_name|name): turnocontrol-validation-5f1c0" "$HERE/tests/compose.validation.yaml")" = 13 ]'
 check "override de staging: ningún nombre de producción" '[ "$(grep -cE "^\s+(container_name|name): turnocontrol-staging" "$HERE/compose.staging.yaml")" = 11 ]'
 check "la prueba de sesión espera al intervalo de reutilización antes de comprobar la familia" 'grep -q "pasado el intervalo, toda la familia queda revocada" "$HERE/tests/session-lifecycle-test.sh"'
 check "copias externas: marcador de destino obligatorio y comprobado antes del volcado" 'grep -q "dest_check" "$HERE/scripts/backup.sh" && grep -q "destino equivocado" "$HERE/scripts/lib-backup-dest.sh" && [ "$(grep -nv "^\s*#" "$HERE/scripts/backup.sh" | grep "dest_check" | head -1 | cut -d: -f1)" -lt "$(grep -nv "^\s*#" "$HERE/scripts/backup.sh" | grep "pg_dump" | head -1 | cut -d: -f1)" ]'
