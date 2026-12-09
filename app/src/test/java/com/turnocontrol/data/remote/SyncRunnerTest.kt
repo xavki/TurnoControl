@@ -32,12 +32,21 @@ class SyncRunnerTest {
     @Test fun burstsOfEditsBecomeOnePass() = runTest {
         val runs = mutableListOf<SyncRun>()
         val runner = SyncRunner(manager, BackendConfig("", ""), BackendHttp.client(), ::unusedStore)
-        val scheduler = ForegroundSyncScheduler(this, runner, debounceMillis = 1_000) { runs += it }
+        val scheduler = ForegroundSyncScheduler(this, runner, debounceMillis = 1_000, onFinished = { runs += it })
         repeat(5) { scheduler.onLocalChange(); advanceTimeBy(500) }
         assertTrue(runs.isEmpty())
         advanceTimeBy(1_001); runCurrent()
         assertEquals(listOf<SyncRun>(SyncRun.NotConfigured), runs)
         scheduler.onForeground(); runCurrent()
         assertEquals(2, runs.size)
+    }
+
+    /** Found on a cold start in the device test: the stored session must be restored before the first pass. */
+    @Test fun theStartUpPassWaitsForTheSessionToBeRestored() = runTest {
+        val order = mutableListOf<String>()
+        val runner = SyncRunner(manager, BackendConfig("", ""), BackendHttp.client(), ::unusedStore)
+        val scheduler = ForegroundSyncScheduler(this, runner, onFinished = { order += "sync" }, beforeRun = { order += "restore" })
+        scheduler.onForeground(); runCurrent()
+        assertEquals(listOf("restore", "sync"), order)
     }
 }

@@ -59,19 +59,22 @@ data class AccountPresentation(
     val showContinueWithoutAccount: Boolean, val showSignOut: Boolean, val details: List<String>,
 )
 
-/** Accounts and sync arrive in 0.4.0; this release ships without them (no provider, no INTERNET permission). */
-const val ACCOUNTS_RELEASE = "Disponible en la versión 0.4.0"
-const val PROVIDERS_UNAVAILABLE = "$ACCOUNTS_RELEASE. Mientras tanto, TurnoControl funciona sin cuenta y sin Internet."
+/**
+ * The definitive 0.4.0 release is local only (owner decision, project closure): no server, no INTERNET permission.
+ * The synchronization code is present and tested but inactive; builds with a backend show the real account flows.
+ */
+const val ACCOUNTS_RELEASE = "Sincronización no activada en esta versión"
+const val PROVIDERS_UNAVAILABLE = "$ACCOUNTS_RELEASE. TurnoControl funciona por completo sin cuenta, sin Internet y sin servidor."
 
 fun AccountUiState.presentation(providersAvailable: Boolean): AccountPresentation = when (this) {
     AccountUiState.Guest -> AccountPresentation("Sin cuenta",
         if (providersAvailable) "Tus datos se guardan en este dispositivo. Con una cuenta (la da de alta el responsable de TurnoControl) puedes sincronizarlos con tus otros dispositivos."
-        else "Tus datos se guardan en este dispositivo. Crear una cuenta es opcional y servirá para sincronizarlos con otros dispositivos.",
+        else "Tus datos se guardan solo en este dispositivo. No necesitas cuenta para usar ninguna función de TurnoControl.",
         providersAvailable, PROVIDERS_UNAVAILABLE.takeUnless { providersAvailable }, showContinueWithoutAccount = true, showSignOut = false, details = emptyList())
     is AccountUiState.Authenticated -> AccountPresentation("Sesión iniciada como $maskedEmail",
         "Los datos de esta cuenta se guardan aparte de los datos sin cuenta.", providersEnabled = false, providerNote = null,
         showContinueWithoutAccount = false, showSignOut = true,
-        details = listOfNotNull("Acceso con $provider", "Sincronización: ${ACCOUNTS_RELEASE.replaceFirstChar { it.lowercase() }}".takeUnless { providersAvailable }, pendingChanges?.let { "Cambios pendientes de sincronizar: $it" },
+        details = listOfNotNull("Acceso con $provider", "Sincronización: no activada en esta versión".takeUnless { providersAvailable }, pendingChanges?.let { "Cambios pendientes de sincronizar: $it" },
             conflicts?.takeIf { it > 0 }?.let { "Conflictos sin resolver: $it" }))
     is AccountUiState.Expired -> AccountPresentation("Sesión caducada ($maskedEmail)", AccountProblem.SESSION_EXPIRED.message,
         providersAvailable, PROVIDERS_UNAVAILABLE.takeUnless { providersAvailable }, showContinueWithoutAccount = false, showSignOut = true, details = emptyList())
@@ -112,7 +115,7 @@ class AccountViewModel internal constructor(
     /** [real] is only created in a build with a backend. */
     @Inject constructor(coordinator: AuthCoordinator, config: com.turnocontrol.data.remote.BackendConfig, real: dagger.Lazy<RealAccountActions>) :
         this(AccountUiState.Guest, providersAvailable = config.isConfigured, signOutAction = coordinator::signOut, actions = if (config.isConfigured) real.get() else null) {
-        viewModelScope.launch { coordinator.restoreOnStart() }
+        viewModelScope.launch { coordinator.ensureRestored() }
         viewModelScope.launch { coordinator.state.collect { account -> mutable.update { it.copy(account = account) }; refreshReview() } }
     }
 

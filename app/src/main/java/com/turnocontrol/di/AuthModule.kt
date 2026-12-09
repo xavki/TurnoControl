@@ -72,7 +72,8 @@ object AuthModule {
         SyncRunner(manager, config, http) { storage.scope().sync }
 
     @Provides @Singleton fun syncScheduler(runner: SyncRunner, coordinator: AuthCoordinator): ForegroundSyncScheduler =
-        ForegroundSyncScheduler(CoroutineScope(SupervisorJob() + Dispatchers.IO), runner) { coordinator.refreshCounts() }
+        ForegroundSyncScheduler(CoroutineScope(SupervisorJob() + Dispatchers.IO), runner, onFinished = { coordinator.refreshCounts() },
+            beforeRun = { coordinator.ensureRestored() })
 
     @Provides @Singleton fun accountRemoval(manager: AuthManager, coordinator: AuthCoordinator, storage: StorageSessionHolder, vault: EncryptedSessionVault,
                                             config: BackendConfig, http: OkHttpClient): AccountRemoval = AccountRemoval(

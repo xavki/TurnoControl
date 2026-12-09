@@ -135,7 +135,7 @@ Receta reproducible en el PC de desarrollo (Docker Desktop, Git Bash). Solo secr
 2. **Arranque:** `docker compose -p turnocontrol-validation-5f1c0 -f compose.yaml -f tests/compose.validation.yaml --env-file <tmp>/v.env up -d --wait`.
 3. **Migraciones:** `TURNO_PROJECT=turnocontrol-validation-5f1c0 TURNO_CONTAINER_PREFIX=turnocontrol-validation-5f1c0 TURNO_ENV_FILE=<tmp>/v.env bash scripts/migrate.sh --apply --first-install`. Para aplicar una migración nueva sin copia previa: `down`, borrar **solo** los volúmenes `turnocontrol-validation-5f1c0_pgdata` y `_db_config`, y repetir 2 y 3.
 4. **Pruebas** (mismas variables más `TURNO_TEST_BASE=http://127.0.0.1:18080`, `TURNO_TEST_MAILPIT=http://127.0.0.1:18025`, `TURNO_TEST_ANON_KEY` y `TURNO_TEST_DB_CONTAINER=turnocontrol-validation-5f1c0-db`):
-   - `tests/code-flow-test.sh` (§4.2, 22/22) y `tests/app-client-it.sh` (cliente de la app en la JVM, 9/9). Los límites de GoTrue están en memoria: `docker restart turnocontrol-validation-5f1c0-auth` antes de repetirlas seguidas.
+   - `tests/code-flow-test.sh` (§4.2, 24/24, incluye el tiempo constante de `/recover`) y `tests/app-client-it.sh` (cliente de la app en la JVM, 9/9). Los límites de GoTrue están en memoria: `docker restart turnocontrol-validation-5f1c0-auth` antes de repetirlas seguidas.
    - `tests/api-security-test.sh` (61/61, con `TURNO_TEST_JWT_SECRET`) y `tests/data-integrity-test.sh` (43/43) necesitan **modo staging**: una copia del entorno con `TURNO_DISABLE_SIGNUP=false` y `TURNO_MAILER_AUTOCONFIRM=true`, `up -d --wait turnocontrol-auth` con ella, y al terminar volver a `v.env`.
    - `bash backend/scripts/run-local-tests.sh` es independiente de la pila (contenedor desechable): SQL 78/0, borrado 34/0, retención 28/0 y concurrencia.
 5. **App contra la pila:** `-Pturnocontrol.backendUrl=http://127.0.0.1:18080 -Pturnocontrol.anonKey=<anon>` en una compilación debug o verification. Sin el permiso de Internet (puerta D4-2) la app instalada no puede conectar; los tests de integración corren en la JVM.
@@ -144,6 +144,7 @@ Receta reproducible en el PC de desarrollo (Docker Desktop, Git Bash). Solo secr
 | Comprobación 0.4.0 | Estado | Evidencia |
 |---|---|---|
 | Alta cerrada con código (flujo a), plantillas con código, `/recover` sin enumeración por estado | ✔ | `code-flow-test.sh` 22/22 |
-| Diferencia de tiempo de `/recover` con y sin cuenta | ◐ medida (40–50 ms frente a 12–16 ms con Mailpit), pendiente de la fase 7 | `docs/ARQUITECTURA_0.4.0.md` §4.2 |
+| Diferencia de tiempo de `/recover` con y sin cuenta | ✔ corregida con `turnocontrol-recover-guard` (1505 ms frente a 1504 ms) | `code-flow-test.sh` 24/24 |
+| Política de refresh tokens con inactividad de 90 días (D4-7) | ✔ | `refresh-token-policy-test.sh` 26/26 |
 | Cliente de la app: sesión, rotación, `401`, RPC, aislamiento, borrado de cuenta, `logout` local, rechazo de bajas | ✔ | `app-client-it.sh` 9/9 |
 | Bajas rechazadas por el servidor (D4-1) | ✔ | SQL 78/0, `api-security-test.sh` 61/0, `data-integrity-test.sh` 43/0 |

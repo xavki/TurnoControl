@@ -65,6 +65,8 @@ class ForegroundSyncScheduler(
     private val runner: SyncRunner,
     private val debounceMillis: Long = 3_000,
     private val onFinished: suspend (SyncRun) -> Unit = {},
+    /** Runs before every pass (the app restores the stored session first). */
+    private val beforeRun: suspend () -> Unit = {},
 ) {
     private var pending: Job? = null
 
@@ -78,6 +80,7 @@ class ForegroundSyncScheduler(
         pending?.cancel()
         pending = scope.launch {
             if (delayMillis > 0) delay(delayMillis)
+            beforeRun()
             onFinished(runner.run())
         }
     }

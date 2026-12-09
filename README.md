@@ -2,9 +2,13 @@
 
 Aplicación Android nativa para organizar turnos programados en un calendario. Permite introducirlos manualmente o preparar propuestas desde una fotografía mediante OCR local, revisarlas y confirmar su guardado.
 
-**Versión 0.2.0 — rediseño de interfaz (en preparación, sin publicar).** No registra horas realmente trabajadas ni calcula nóminas reales: la única cifra económica es una estimación bruta con las tarifas configuradas actualmente. Requiere Android 8.0 (API 26) o superior. Notas de esta versión: [RELEASE_NOTES_0.2.0.md](RELEASE_NOTES_0.2.0.md); versión anterior: [RELEASE_NOTES_0.1.0.md](RELEASE_NOTES_0.1.0.md). Trabajo local de 0.3.0, sin publicar: [RELEASE_NOTES_0.3.0.md](RELEASE_NOTES_0.3.0.md) (borrador).
+**Versión 0.4.0 — versión definitiva (2026-12-09).** TurnoControl funciona por completo **sin cuenta, sin Internet y sin servidor**: el APK definitivo no pide el permiso de Internet y todos los datos se guardan solo en el dispositivo. No registra horas realmente trabajadas ni calcula nóminas reales: la única cifra económica es una estimación bruta con las tarifas configuradas. Requiere Android 8.0 (API 26) o superior.
 
-> Los datos de 0.2.0 (días de vacaciones y baja médica) no son legibles por 0.1.0: no se admite volver a la versión anterior conservando esos datos.
+- Cierre del proyecto, resultados de las pruebas, instalación, recuperación de datos y apagado del servidor: [docs/CIERRE_PROYECTO_0.4.0.md](docs/CIERRE_PROYECTO_0.4.0.md).
+- Cambios por versión: [CHANGELOG.md](CHANGELOG.md).
+- La sincronización con cuenta está implementada y probada, pero **inactiva** en el APK definitivo (no hay servidor de producción). Diseño: [docs/ARQUITECTURA_0.4.0.md](docs/ARQUITECTURA_0.4.0.md); backend autoalojado: [backend/README.md](backend/README.md).
+
+> Los datos de 0.2.0 y posteriores (vacaciones y baja médica) no son legibles por 0.1.0. La 0.4.0 se instala encima de la 0.3.0 conservando los datos (misma clave de firma).
 
 ## Funcionalidades
 
@@ -15,7 +19,8 @@ Aplicación Android nativa para organizar turnos programados en un calendario. P
 - Estimación bruta de nómina: horas normales × tarifa base + extras × tarifa de hora extra (ambas opcionales en Ajustes). Si falta una tarifa, la cifra aparece como «No disponible». Siempre con la nota «Estimación con las tarifas actuales»: no es salario neto ni nómina histórica. Vacaciones y baja médica no generan ningún cálculo.
 - Turnos normales y partidos, con precisión de minutos y cruces de medianoche. Las continuaciones pertenecen al día de inicio y no duplican registros.
 - Extras declaradas por intervalo, incluidas en el total programado y mostradas también como subtotal. Los descansos entre intervalos no cuentan como trabajo.
-- Persistencia local sin exigir contrato ni tarifas para usar el calendario.
+- Persistencia local sin exigir contrato ni tarifas para usar el calendario. Copia de seguridad en archivo JSON (exportar e importar desde Ajustes).
+- Bajas médicas solo en el dispositivo: nunca se envían a ningún sitio.
 - Photo Picker y selector de archivos Android, vista previa y ML Kit local.
 - Interpretación de tablas con trabajadores en filas y fechas en columnas. Coincidencia exacta y selección explícita mediante lista o sobre la fotografía.
 - Revisión y corrección manual antes de guardar, resolución de conflictos sin sobrescritura silenciosa y comprobación transaccional de cambios concurrentes.
@@ -33,7 +38,7 @@ app/src/main/java/com/turnocontrol/
   domain/   Modelos, validación e intérpretes independientes de la interfaz
   data/     Room, repositorios, preferencias y reconocimiento local
   di/       Inyección mediante Hilt
-app/schemas/          Esquemas Room 1–4
+app/schemas/          Esquemas Room 1–5
 app/src/test/         JUnit y Robolectric
 app/src/androidTest/  Interfaz, OCR y persistencia en Android
 app/src/verification/ Soporte exclusivo de la variante aislada de pruebas

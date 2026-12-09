@@ -106,11 +106,16 @@ echo "INFO  token de acceso tras el cierre global, en la RPC: HTTP $(rpc "$ATb4"
 if [ -n "$DB" ]; then
   account; read -r ATo RTo <<< "$(login "$EMAIL")"
   uid=$(db "select id from auth.users where email = '$EMAIL'")
-  for days in 1 30 90 400; do
+  # 0.4.0 (decision D4-7): a session ends after 90 days WITHOUT a refresh (TURNO_SESSIONS_INACTIVITY_TIMEOUT=2160h).
+  for days in 1 30 89; do
     db "update auth.sessions set created_at = now() - interval '$days days', updated_at = now() - interval '$days days', refreshed_at = now() - interval '$days days' where user_id = '$uid'; update auth.refresh_tokens set created_at = now() - interval '$days days', updated_at = now() - interval '$days days' where user_id = '$uid'" >/dev/null
-    code=$(refresh "$RTo"); check "$days días sin conexión: la renovación recupera la sesión (sin límite de inactividad configurado)" "$(ok_or_denied "$code")" aceptado
+    code=$(refresh "$RTo"); check "$days días sin conexión: la renovación recupera la sesión (menos de 90 días de inactividad)" "$(ok_or_denied "$code")" aceptado
     RTo=$(field refresh_token)
     check "$days días sin conexión: el nuevo token de acceso funciona" "$(rpc "$(field access_token)")" 200
+  done
+  for days in 91 400; do
+    db "update auth.sessions set created_at = now() - interval '$days days', updated_at = now() - interval '$days days', refreshed_at = now() - interval '$days days' where user_id = '$uid'; update auth.refresh_tokens set created_at = now() - interval '$days days', updated_at = now() - interval '$days days' where user_id = '$uid'" >/dev/null
+    code=$(refresh "$RTo"); check "$days días sin conexión: la sesión ha caducado por inactividad (D4-7)" "$(ok_or_denied "$code")" rechazado
   done
 else
   echo "SKIP  pruebas de días sin conexión (necesitan TURNO_TEST_DB_CONTAINER de validación)"

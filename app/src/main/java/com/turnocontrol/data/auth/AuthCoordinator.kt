@@ -12,6 +12,7 @@ import com.turnocontrol.domain.auth.SignInRequest
 import com.turnocontrol.ui.AccountUiState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.withLock
 
 /*
  * Phase 5E.1: the application-level bridge between AuthManager (provider + session state machine), EncryptedSessionVault
@@ -108,6 +109,15 @@ class AuthCoordinator(
         // account by checking the storage binding directly, not just manager.state (see publish()'s own comment).
         publish()
     }
+
+    private val restoreLock = kotlinx.coroutines.sync.Mutex()
+    private var restored = false
+
+    /**
+     * [restoreOnStart] exactly once per process, whoever asks first (the account screen or the start-up synchronization).
+     * Found in the 0.4.0 device test: the start-up sync ran before the stored session was restored and never synced.
+     */
+    suspend fun ensureRestored() = restoreLock.withLock { if (!restored) { restoreOnStart(); restored = true } }
 
     /** Guest -> Authenticated. A failed or refused storage switch leaves both layers at Guest, untouched. */
     suspend fun signIn(request: SignInRequest): AuthCoordinatorOutcome {
