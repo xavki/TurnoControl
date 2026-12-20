@@ -1,8 +1,8 @@
 # TurnoControl — auditoría final (0.4.0 → 0.4.1)
 
 Fecha: 2026-12-20. Rama: `audit/final-0.4.1`, desde `main` en `3dc1790` (0.4.0 publicada).
-Resultado: **sin errores CRITICAL ni HIGH**. Se corrigieron 4 errores (3 MEDIUM y 1 LOW que cerraba la app) con
-pruebas de regresión. La versión pasa a **0.4.1, candidata final de mantenimiento, sin publicar**.
+Resultado: **sin errores CRITICAL ni HIGH**. Se corrigieron 5 errores (3 MEDIUM y 2 LOW que cerraban la app) con
+pruebas de regresión. La versión pasa a **0.4.1, versión de mantenimiento final**.
 
 ## 1. Alcance y método
 
@@ -32,6 +32,7 @@ Se excluyeron los puntos ya aceptados en [PENDIENTES_FUTUROS.md](../PENDIENTES_F
 | 2 | MEDIUM | Ajustes: el borrador vivía en un ViewModel de la Activity. Al salir sin guardar, los cambios seguían en pantalla al volver y parecían guardados | `ConfigurationState.saved` recuerda el último borrador leído o guardado. `discardUnsavedDraft()` lo restaura al abrir Ajustes desde Calendario o Resumen, sin leer la base de datos. Volver desde Importar o Cuenta conserva el borrador | `AppNavigationTest.unsavedSettingsAreDiscardedWhenAjustesIsOpenedAgain`; además `NavigationTest` (instrumentada) |
 | 3 | MEDIUM | Preferencias (DataStore) sin manejador de corrupción. Con el archivo dañado, todas las lecturas fallaban para siempre: el tema, la exportación, la restauración y la recuperación de una restauración interrumpida | `ReplaceFileCorruptionHandler { emptyPreferences() }`, que solo reinicia el tema oscuro | `PreferencesCorruptionTest` (2 pruebas, incluida la de control sin manejador) |
 | 4 | MEDIUM (parcial) | Editor de turnos: un toque fuera del diálogo descartaba las horas elegidas sin avisar | `dismissOnClickOutside = false`. **«Atrás» del sistema sigue cerrando sin preguntar**: se considera un gesto deliberado | Sin prueba automática: verificado a mano en el emulador (tocar fuera conserva «Entrada · 03:00»; «Atrás» cierra) |
+| 5 | LOW (cierre de la app), corregido el 2026-12-21 | `BackupCodec`: un JSON con unos 100 000 niveles de anidamiento desbordaba la pila del analizador recursivo (`StackOverflowError`) y la app se cerraba al restaurar | `nestedDeeperThan`: recorrido lineal de `{}`/`[]` fuera de las cadenas (con escapes) antes de analizar; más de `MAX_DEPTH` = 32 niveles se rechaza como copia no válida (una real tiene 5) | `BackupCodecTest.deeplyNestedFileIsRejectedWithoutCrashing` |
 
 **Incidencia durante la corrección 2.** La primera versión recargaba siempre desde la base de datos. Eso cambiaba
 «7,17» por «7.17», un comportamiento que la prueba instrumentada `NavigationTest` protege, y la prueba falló (47/48).
@@ -46,7 +47,6 @@ que se conserva «7,17».
 | LOW | Release sin R8 ni ofuscación (`isMinifyEnabled` sin activar) | No hay secretos en el código. Activarlo en mantenimiento exige reglas para Room, Hilt y serialización, y es un riesgo sin beneficio para el usuario |
 | LOW | Componentes de `datatransport` de ML Kit declarados en el manifiesto de release | Están inertes sin `INTERNET`. Ya figura como abierto en [PRIVACIDAD_RED_MLKIT_0.3.0.md](PRIVACIDAD_RED_MLKIT_0.3.0.md) |
 | LOW | `BackupRepository.kt:142-145`: un fallo de DataStore *después* de confirmar la restauración muestra «Tus datos no se han modificado» | Con la corrección 3 es mucho menos probable. No se pierden datos: el diario de restauración completa la operación al reabrir |
-| LOW | `BackupCodec.kt:67/144`: un JSON con unos 100 000 niveles de anidamiento provoca `StackOverflowError` y la app se cierra | Requiere un archivo fabricado a propósito por el propio usuario, y no se escribe nada |
 | LOW | Diálogos de confirmación y de ausencia que usan `remember`: se cierran al girar la pantalla | No destruye datos |
 | LOW | Marcar libre o añadir un turno sobre un día de vacaciones o baja lo sustituye sin confirmar | Comportamiento de diseño. Se puede deshacer marcando de nuevo |
 | LOW | `CalendarViewModel.kt:164`: entrada «día siguiente» con salida «mismo día» muestra un mensaje de error genérico | El turno se rechaza correctamente; solo el texto es menos preciso |

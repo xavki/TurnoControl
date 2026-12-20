@@ -2,12 +2,12 @@
 
 Todas las versiones de TurnoControl. Fechas en formato AAAA-MM-DD.
 
-## [0.4.1] — 2026-12-20 — candidata final de mantenimiento (sin publicar)
+## [0.4.1] — 2026-12-21 — versión de mantenimiento final
 
 Versión de mantenimiento surgida de la auditoría final ([docs/FINAL_AUDIT.md](docs/FINAL_AUDIT.md)). Sin funciones
 nuevas, sin cambios de base de datos (Room 5) ni de formato de copia. Sigue sin permiso de Internet y con la
 sincronización inactiva. Misma clave de firma (`cbc0537b…a10de7`), `versionCode` 5: se instala encima de la 0.4.0 y de
-la 0.3.0 conservando los datos. APK local en `TurnoControl-Entregables-0.4.1\`; **no publicada**.
+la 0.3.0 conservando los datos. APK: SHA-256 `95151bf5…99e99c79` ([notas](RELEASE_NOTES_0.4.1.md)).
 
 ### Corregido
 - Una tarifa escrita en notación científica (por ejemplo `1e999999999`) pasaba la validación y **cerraba la app** al
@@ -19,10 +19,13 @@ la 0.3.0 conservando los datos. APK local en `TurnoControl-Entregables-0.4.1\`; 
   siempre**. Ahora se reinicia con los valores por defecto (solo guarda el tema oscuro).
 - En el editor de turnos, un toque accidental fuera del diálogo **descartaba las horas elegidas**. Ahora solo se cierra
   con «Cancelar registro» o con «Atrás».
+- Restaurar un archivo con un anidamiento extremo (miles de niveles) **cerraba la app**. Ahora se rechaza como copia no
+  válida antes de leerlo (límite de 32 niveles; una copia real tiene 5).
 
 ### Pruebas
-- 4 pruebas de regresión nuevas: unitarias 443 / 400 / 443 (debug / release / verification), instrumentadas 48/48 en
-  emulador API 35, actualización 0.4.0 → 0.4.1 con datos en modo avión. Detalle: [docs/QA_FINAL_REPORT.md](docs/QA_FINAL_REPORT.md).
+- 5 pruebas de regresión nuevas: unitarias 444 / 401 / 444 (debug / release / verification), instrumentadas 48/48 en
+  emulador API 35 (antes de la corrección de anidamiento, que solo afecta a la lectura de copias y cubren las unitarias),
+  actualización 0.4.0 → 0.4.1 con datos en modo avión. Detalle: [docs/QA_FINAL_REPORT.md](docs/QA_FINAL_REPORT.md).
 
 ## [0.4.0] — 2026-12-09 — versión definitiva
 

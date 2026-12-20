@@ -2,8 +2,8 @@
 
 Fecha: 2026-12-09. Autor: Xavi Martinez.
 
-> **Actualización 2026-12-20:** la auditoría final dio lugar a la versión de mantenimiento **0.4.1** (4 correcciones,
-> sin publicar). Véanse [FINAL_AUDIT.md](FINAL_AUDIT.md), [QA_FINAL_REPORT.md](QA_FINAL_REPORT.md) y [MAINTENANCE.md](MAINTENANCE.md).
+> **Actualización 2026-12-21:** la auditoría final dio lugar a la versión de mantenimiento final **0.4.1** (5 correcciones,
+> sin funciones nuevas). Véanse [FINAL_AUDIT.md](FINAL_AUDIT.md), [QA_FINAL_REPORT.md](QA_FINAL_REPORT.md) y [MAINTENANCE.md](MAINTENANCE.md).
 
 ## 1. Estado definitivo
 
