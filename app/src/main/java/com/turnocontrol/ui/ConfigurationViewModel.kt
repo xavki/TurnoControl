@@ -14,9 +14,10 @@ import kotlinx.coroutines.Job
 import java.io.IOException
 import javax.inject.Inject
 
-/** [storedName] / [storedAlias]: values currently saved, so an unchanged legacy name longer than the limit stays valid. */
+/** [storedName] / [storedAlias]: values currently saved, so an unchanged legacy name longer than the limit stays valid.
+ *  [saved]: the draft as last loaded or saved (null until a read succeeds), to drop edits left without saving. */
 data class ConfigurationState(val draft: ConfigurationDraft = ConfigurationDraft(), val loading: Boolean = true, val saving: Boolean = false, val message: String? = null, val configured: Boolean = false,
-    val storedName: String? = null, val storedAlias: String? = null)
+    val storedName: String? = null, val storedAlias: String? = null, val saved: ConfigurationDraft? = null)
 data class ThemeState(val dark: Boolean = false, val loading: Boolean = true, val error: String? = null)
 @HiltViewModel
 class ConfigurationViewModel @Inject constructor(private val repository: ConfigurationRepository) : ViewModel() {
@@ -50,10 +51,16 @@ class ConfigurationViewModel @Inject constructor(private val repository: Configu
         mutable.update { it.copy(loading = true) }
         try {
             val profile = repository.profile.first()
-            mutable.value = ConfigurationState(draft = profile?.let { repository.load(it) } ?: ConfigurationDraft(), loading = false, configured = profile != null,
-                storedName = profile?.displayName, storedAlias = profile?.alias)
+            val draft = profile?.let { repository.load(it) } ?: ConfigurationDraft()
+            mutable.value = ConfigurationState(draft = draft, loading = false, configured = profile != null,
+                storedName = profile?.displayName, storedAlias = profile?.alias, saved = draft)
         } catch (e: Exception) { if (e is CancellationException) throw e; mutable.update { it.copy(loading = false, message = "No se pudo leer la configuración local.") } }
     } }
+    /** Opening Ajustes again starts from what is stored: an edit left without saving must not look saved. A saved draft
+     *  is kept as typed (decimal comma included). */
+    fun discardUnsavedDraft() = mutable.update { s ->
+        if (s.saving || s.saved == null || s.draft == s.saved) s else s.copy(draft = s.saved, message = null)
+    }
     fun update(draft: ConfigurationDraft) { mutable.update { it.copy(draft = draft, message = null) } }
     /** Every failure keeps the draft, so the user's edits are never lost and can be saved again. */
     fun save() {
@@ -65,7 +72,7 @@ class ConfigurationViewModel @Inject constructor(private val repository: Configu
             mutable.update { it.copy(saving = true) }
             try {
                 repository.save(draft)
-                mutable.update { it.copy(saving = false, configured = true, storedName = draft.name.trim(), storedAlias = draft.alias.trim(), message = "Configuración guardada en este dispositivo.") }
+                mutable.update { it.copy(saving = false, configured = true, storedName = draft.name.trim(), storedAlias = draft.alias.trim(), saved = draft, message = "Configuración guardada en este dispositivo.") }
             } catch (e: Exception) {
                 // A cancellation while this coroutine is still active comes from a closed storage session (Room cancels
                 // calls on a database closed by an account switch): report it as a failed save instead of hanging.

@@ -42,3 +42,17 @@ Ninguno de estos puntos se ha clasificado como P0 ni P1. Origen: lectura de cód
 - El SIGSEGV de `libhwui` observado por Codex no se reprodujo; queda sin explicar.
 - `captureDialog` en `PortfolioScreenshotsTest` y las pruebas de intents dependen del foco de ventana: en emuladores headless conviene ocultar los diálogos de error del sistema.
 - Mantenimiento de lint: 21 `UseTomlInstead` y 1 `KaptUsageInsteadOfKsp`.
+
+## Auditoría final 0.4.1 (2026-12-20, no corregidos)
+Detalle y motivos: `docs/FINAL_AUDIT.md` §4.
+- MEDIUM (código de sincronización inactivo): `AccountLinking.kt` convierte una cancelación en `BackupFailed`; corregir antes de activar la sincronización.
+- «Atrás» del sistema en el editor de turnos sigue cerrando sin preguntar (el toque fuera del diálogo ya no lo cierra).
+- Release sin R8/ofuscación.
+- Un fallo de preferencias tras confirmar una restauración muestra «Tus datos no se han modificado» (el diario completa la restauración al reabrir).
+- Un JSON con anidamiento extremo provoca `StackOverflowError` al restaurar (cierre de la app, sin escribir nada).
+- Diálogos de confirmación y ausencia con `remember`: se cierran al girar la pantalla.
+- Marcar libre o añadir un turno sobre vacaciones o baja lo sustituye sin confirmar.
+- Mensaje genérico con entrada «día siguiente» y salida «mismo día».
+- `openDay()` navega aunque `select()` ignore el toque durante una revisión de guardado incierto.
+- Botón «Crear cuenta» desactivado visible; «Horas extra» frente a «Horas extras».
+- `WeeklyReportTest` sin caso explícito de medianoche (cubierto en `ScheduleSummaryTest`).

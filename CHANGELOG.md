@@ -2,6 +2,28 @@
 
 Todas las versiones de TurnoControl. Fechas en formato AAAA-MM-DD.
 
+## [0.4.1] — 2026-12-20 — candidata final de mantenimiento (sin publicar)
+
+Versión de mantenimiento surgida de la auditoría final ([docs/FINAL_AUDIT.md](docs/FINAL_AUDIT.md)). Sin funciones
+nuevas, sin cambios de base de datos (Room 5) ni de formato de copia. Sigue sin permiso de Internet y con la
+sincronización inactiva. Misma clave de firma (`cbc0537b…a10de7`), `versionCode` 5: se instala encima de la 0.4.0 y de
+la 0.3.0 conservando los datos. APK local en `TurnoControl-Entregables-0.4.1\`; **no publicada**.
+
+### Corregido
+- Una tarifa escrita en notación científica (por ejemplo `1e999999999`) pasaba la validación y **cerraba la app** al
+  guardar; `1e30` daba una estimación absurda. Ahora solo se aceptan decimales normales entre 0 y 100000 EUR/h.
+- Al salir de Ajustes sin guardar, los cambios seguían en pantalla al volver a entrar y **parecían guardados**. Ahora,
+  al abrir Ajustes desde Calendario o Resumen, se descartan los cambios no guardados (lo guardado se conserva tal como
+  se escribió, con coma decimal).
+- Si el archivo de preferencias se corrompía, el tema no se podía leer y **exportar o restaurar copias fallaba
+  siempre**. Ahora se reinicia con los valores por defecto (solo guarda el tema oscuro).
+- En el editor de turnos, un toque accidental fuera del diálogo **descartaba las horas elegidas**. Ahora solo se cierra
+  con «Cancelar registro» o con «Atrás».
+
+### Pruebas
+- 4 pruebas de regresión nuevas: unitarias 443 / 400 / 443 (debug / release / verification), instrumentadas 48/48 en
+  emulador API 35, actualización 0.4.0 → 0.4.1 con datos en modo avión. Detalle: [docs/QA_FINAL_REPORT.md](docs/QA_FINAL_REPORT.md).
+
 ## [0.4.0] — 2026-12-09 — versión definitiva
 
 Versión de cierre del proyecto. **Funciona por completo sin cuenta, sin Internet y sin servidor.** El APK definitivo

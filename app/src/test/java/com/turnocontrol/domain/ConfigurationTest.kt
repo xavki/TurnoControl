@@ -10,6 +10,15 @@ class ConfigurationTest {
     @Test fun rejectsInvalidInput() {
         listOf(valid.copy(name = ""), valid.copy(hours = "-1"), valid.copy(hours = "0.001"), valid.copy(zone = "unknown"), valid.copy(from = "2026-02-30"), valid.copy(hourlyRate = "-1"), valid.copy(hourlyRate = "1.12345")).forEach { assertNotNull(it.validate()) }
     }
+    // 0.4.1 regression: "1e999999999" passed validation and toPlainString() on save threw OutOfMemoryError (app crash);
+    // "1e30" produced an absurd estimate. Scientific notation and rates above MAX_RATE are rejected; plain values still pass.
+    @Test fun rejectsScientificNotationAndAbsurdRates() {
+        listOf("1e999999999", "1E3", "2,5e1", "1e30", "100000,01", "9999999").forEach { rate ->
+            assertEquals(rate, "Tarifa no válida (de 0 a 100000 EUR/h, máximo 4 decimales).", valid.copy(hourlyRate = rate).validate())
+            assertNotNull(rate, valid.copy(extraRates = mapOf("NIGHT" to rate)).validate())
+        }
+        listOf("0", "7,17", "12.5", "100000", " 15 ").forEach { assertNull(it, valid.copy(hourlyRate = it).validate()) }
+    }
     @Test fun profileTextLimitIsSharedAndCountedInCharacters() {
         assertEquals("Introduce un nombre visible.", valid.copy(name = "   ").validate())
         assertNull(valid.copy(name = "a".repeat(ProfileLimits.MAX_TEXT_LENGTH)).validate())

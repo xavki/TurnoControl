@@ -91,7 +91,8 @@ fun TurnoApp(model: ConfigurationViewModel, importModel: ImportViewModel, review
     // No saveState/restoreState: secondary routes (Detalle, Ajustes, OCR) above a tab would be saved and resurface on a later tab switch.
     // Tab state lives in Activity-scoped ViewModels; only the scroll position resets.
     fun tab(title: String) = nav.navigate(title) { popUpTo(nav.graph.startDestinationId); launchSingleTop = true }
-    val openSettings: () -> Unit = { nav.navigate("Ajustes") { launchSingleTop = true } }
+    // Ajustes is only opened from Calendario/Resumen; returning from Importar/Cuenta pops back and keeps the draft.
+    val openSettings: () -> Unit = { model.discardUnsavedDraft(); nav.navigate("Ajustes") { launchSingleTop = true } }
     val backToCalendar: () -> Unit = { nav.navigate("Calendario") { popUpTo("Calendario") { inclusive = true }; launchSingleTop = true } }
     Scaffold(containerColor = MaterialTheme.colorScheme.background, bottomBar = {
         NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainerLow, tonalElevation = 0.dp) {

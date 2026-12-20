@@ -10,6 +10,11 @@ Aplicación Android nativa para organizar turnos programados en un calendario. P
 
 SHA-256: `bc24c9c261fa4fad0207965ede1d10ccf214c9e226b28a1368b62a16b2631314`. Si ya tienes la 0.3.0, instálalo encima sin desinstalar: conserva los datos.
 
+**Versión de mantenimiento 0.4.1 (2026-12-20), sin publicar.** Corrige cuatro errores encontrados en la auditoría
+final (sin funciones nuevas): [notas](RELEASE_NOTES_0.4.1.md). El APK firmado está solo en local
+(`TurnoControl-Entregables-0.4.1\`); la versión publicada sigue siendo la 0.4.0.
+
+- Auditoría final, mantenimiento y resultados reales de las pruebas: [docs/FINAL_AUDIT.md](docs/FINAL_AUDIT.md) · [docs/MAINTENANCE.md](docs/MAINTENANCE.md) · [docs/QA_FINAL_REPORT.md](docs/QA_FINAL_REPORT.md).
 - Cierre del proyecto, resultados de las pruebas, instalación, recuperación de datos y apagado del servidor: [docs/CIERRE_PROYECTO_0.4.0.md](docs/CIERRE_PROYECTO_0.4.0.md).
 - Cambios por versión: [CHANGELOG.md](CHANGELOG.md).
 - La sincronización con cuenta está implementada y probada, pero **inactiva** en el APK definitivo (no hay servidor de producción). Diseño: [docs/ARQUITECTURA_0.4.0.md](docs/ARQUITECTURA_0.4.0.md); backend autoalojado: [backend/README.md](backend/README.md).
@@ -122,7 +127,7 @@ En Windows también sirve Windows PowerShell y la ruta a `adb.exe`. Sin `-AdbPat
 
 Las pruebas de interfaz con Compose (`AccountUiTest`, `LinkingUiTest`, `SummaryCardsTest`, `AppNavigationTest`, `AccessibilityChecksTest`, `ConflictsUiTest`) se excluyen de `testReleaseUnitTest`, porque la variante release no incluye la actividad de prueba, y se ejecutan en debug y verification. `AppNavigationTest` recorre el grafo de navegación real. `AccessibilityChecksTest` comprueba el contraste, el ajuste de línea con fuente al 200 %, los nombres accesibles y las zonas táctiles de 48 dp. Ninguna de las dos sustituye a TalkBack en un dispositivo.
 
-Se prueban migraciones 1→4, 2→4 y 3→4, conservación de configuración, edición/eliminación, medianoche, extras, conflictos y regresión OCR. Las imágenes se generan con Canvas y datos ficticios; las respuestas de los selectores se simulan con Espresso Intents.
+Se prueban migraciones 1→4, 2→4, 3→4 y 4→5, conservación de configuración, edición/eliminación, medianoche, extras, conflictos y regresión OCR. Las imágenes se generan con Canvas y datos ficticios; las respuestas de los selectores se simulan con Espresso Intents.
 
 ## Privacidad
 

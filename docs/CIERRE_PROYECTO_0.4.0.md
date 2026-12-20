@@ -2,6 +2,9 @@
 
 Fecha: 2026-12-09. Autor: Xavi Martinez.
 
+> **Actualización 2026-12-20:** la auditoría final dio lugar a la versión de mantenimiento **0.4.1** (4 correcciones,
+> sin publicar). Véanse [FINAL_AUDIT.md](FINAL_AUDIT.md), [QA_FINAL_REPORT.md](QA_FINAL_REPORT.md) y [MAINTENANCE.md](MAINTENANCE.md).
+
 ## 1. Estado definitivo
 
 **TurnoControl 0.4.0 es la versión definitiva.** Es una app Android que funciona por completo **sin cuenta, sin Internet
