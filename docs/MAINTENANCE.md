@@ -1,0 +1,102 @@
+# TurnoControl — mantenimiento
+
+Estado: **MAINTENANCE**. Proyecto cerrado y sin desarrollo de funciones. Solo se aceptan correcciones de errores que
+afecten a la estabilidad o a los datos del usuario. Última versión: **0.4.1** (local, sin publicar). Publicada en
+GitHub: **0.4.0**.
+
+## 1. Qué hay
+
+- App Android nativa (Kotlin, Jetpack Compose, Material 3, Room 5, Hilt, DataStore, ML Kit Text Recognition con el
+  modelo incluido). `minSdk` 26, `targetSdk` y `compileSdk` 35, JDK 17.
+- 100 % local: el manifiesto **elimina** `INTERNET` y `ACCESS_NETWORK_STATE`. Los datos viven en la base Room privada
+  y las copias de seguridad son archivos JSON que elige el usuario.
+- Funciones activas: calendario mensual y semanal; días de trabajo, libres, vacaciones y baja médica; turnos normales,
+  partidos y nocturnos; extras; resumen mensual y anual; estimación bruta de nómina; importación por OCR local;
+  copia de seguridad y restauración; tema claro y oscuro.
+- Arquitectura: [ARQUITECTURA_0.4.0.md](ARQUITECTURA_0.4.0.md) (incluye cuentas y sincronización) y el README.
+
+## 2. Sincronización: desactivada
+
+La sincronización con cuenta está implementada y probada, pero **inactiva**, y debe seguir así salvo decisión expresa
+del propietario. Tres barreras independientes la mantienen apagada:
+
+1. `app/src/main/AndroidManifest.xml` elimina `INTERNET` (`tools:node="remove"`).
+2. `app/build.gradle.kts` fuerza `BACKEND_URL` y `BACKEND_ANON_KEY` vacíos en `release`.
+3. Toda entrada de red comprueba `BackendConfig.isConfigured`.
+
+Además, `NetworkPrivacyTripwireTest` falla si `INTERNET` aparece en debug, release o verification.
+
+Activarla exigiría un servidor desplegado ([backend/README.md](../backend/README.md)), un dominio con HTTPS y SMTP,
+compilar con su URL, añadir el permiso de Internet y resolver antes los pendientes de
+[PENDIENTES_FUTUROS.md](../PENDIENTES_FUTUROS.md) («Cuentas y sincronización»), incluido el MEDIUM de
+`AccountLinking.kt` descrito en [FINAL_AUDIT.md](FINAL_AUDIT.md) §4. **No forma parte del mantenimiento.**
+
+## 3. Compilar
+
+Requisitos: Android SDK (platform 35, build-tools 35.0.0) y `local.properties` con `sdk.dir=...`.
+
+```bash
+./gradlew --no-daemon testDebugUnitTest testReleaseUnitTest testVerificationUnitTest   # JVM + Robolectric
+./gradlew --no-daemon lintDebug                                                         # mejor en una ejecución aparte
+./gradlew --no-daemon assembleDebug assembleRelease bundleRelease
+```
+
+- Release se firma solo si existe `release-signing.properties` en la raíz (ignorado por Git) con `storeFile`,
+  `storePassword`, `keyAlias` y `keyPassword`. Sin ese archivo, el APK de release sale sin firmar.
+- Salidas: `app/build/outputs/apk/release/app-release.apk` y `app/build/outputs/bundle/release/app-release.aab`.
+- No ejecutes a la vez varias compilaciones pesadas ni varios emuladores.
+
+## 4. Clave de firma (crítico)
+
+- La clave de release se guarda fuera del repositorio. Solo la referencia `release-signing.properties`, que Git ignora.
+  Sus copias cifradas y sus contraseñas también se guardan fuera del repositorio. Lista de comprobación:
+  [LISTA_PUBLICACION.md](LISTA_PUBLICACION.md) §5.
+- Certificado SHA-256: `cbc0537bd1bfbcf2fce13d13e742141246455d8770522a4cb32d059996a10de7`.
+- **Sin esta clave no se puede publicar ninguna actualización que se instale encima conservando los datos.** No la
+  regeneres ni la sustituyas. Conserva una copia de la clave y de sus contraseñas fuera de este equipo.
+
+## 5. Validar una versión de mantenimiento
+
+1. Rama nueva desde `main`. Prueba de regresión que falle primero y corrección mínima después.
+2. Pruebas unitarias de las tres variantes y `lintDebug` (§3). Resultado esperado en 0.4.1: 443 / 400 / 443, 0 fallos.
+3. Emulador: `emulator -avd tc_audit_api35`. Si no existe, se crea con
+   `avdmanager create avd -n tc_audit_api35 -k "system-images;android-35;google_apis;x86_64" -d pixel_6`.
+   Después, `adb shell settings put global hide_error_dialogs 1` y
+   `./gradlew --no-daemon connectedVerificationAndroidTest` (esperado: 48/48). Mejor con ventana: algunas pruebas
+   dependen del foco.
+4. **Actualización:** instala el APK publicado anterior, crea datos desde la interfaz, ejecuta
+   `adb install -r <nuevo APK>` y comprueba que los datos siguen y que `firstInstallTime` no cambia. Repite tras
+   `adb reboot` y en modo avión.
+5. Comprueba el APK: `apksigner verify --print-certs` (certificado del §4), `aapt2 dump badging` (versión y un solo
+   permiso), y `sha256sum` hacia `TurnoControl-Entregables-<versión>\SHA256SUMS.txt`.
+6. Sube `versionCode` y `versionName`. **No cambies** la versión de Room ni `DataFormat` sin una migración y sus
+   pruebas.
+7. Actualiza CHANGELOG, las notas de versión y [QA_FINAL_REPORT.md](QA_FINAL_REPORT.md) **solo con resultados
+   realmente ejecutados**.
+
+Reinicio real con datos aislados: `scripts/verify-restart.ps1` (ver README, «Pruebas»).
+
+## 6. Publicar (solo con autorización del propietario)
+
+Publicar la 0.4.1 en GitHub requiere, por este orden:
+
+1. `git push origin main --follow-tags` (envía el tag `v0.4.1`).
+2. Crear la release `v0.4.1` con el APK y el AAB de `TurnoControl-Entregables-0.4.1\` y el texto de
+   [RELEASE_NOTES_0.4.1.md](../RELEASE_NOTES_0.4.1.md).
+3. Solo entonces, cambiar el enlace de descarga del README de la 0.4.0 a la 0.4.1.
+
+Nada de esto se ha hecho.
+
+## 7. Datos del usuario
+
+- Al actualizar: instalar **encima, sin desinstalar** (desinstalar borra los datos). Antes, por precaución: Ajustes ›
+  Copia de seguridad › Exportar.
+- Cambio de móvil: exportar la copia, instalar el APK en el nuevo móvil y restaurarla.
+- Formato de las copias y recuperación de restauraciones interrumpidas: [COPIAS_DE_SEGURIDAD.md](COPIAS_DE_SEGURIDAD.md).
+
+## 8. Riesgos pendientes
+
+- Release sin ofuscar (LOW) y componentes inertes de `datatransport` de ML Kit (LOW).
+- Sin prueba reciente en un dispositivo físico: la 0.4.1 solo se ha probado en emulador.
+- Dependencias congeladas: hay avisos de versiones nuevas que se aceptan para no introducir riesgo.
+- Lista completa: [FINAL_AUDIT.md](FINAL_AUDIT.md) §4 y [PENDIENTES_FUTUROS.md](../PENDIENTES_FUTUROS.md).
