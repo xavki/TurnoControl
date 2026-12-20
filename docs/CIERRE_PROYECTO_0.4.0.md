@@ -91,15 +91,15 @@ Diseño completo: [ARQUITECTURA_0.4.0.md](ARQUITECTURA_0.4.0.md). Backend autoal
 
 ## 7. Ubicación de los artefactos definitivos
 
-`C:\Users\Usuario\Desktop\projectos\TurnoControl-Entregables-0.4.0\` (fuera del repositorio):
+Carpeta local de entregables `TurnoControl-Entregables-0.4.0` (fuera del repositorio) y release `v0.4.0` de GitHub:
 
 | Archivo | SHA-256 |
 |---|---|
 | `TurnoControl-0.4.0-release-signed.apk` | `bc24c9c261fa4fad0207965ede1d10ccf214c9e226b28a1368b62a16b2631314` |
 | `TurnoControl-0.4.0-release-signed.aab` | `8f9a2c5cfa693251ef9f4d6a18b09176e495912bfd6bd31747fcc6c04ef11f17` |
 
-`SHA256SUMS.txt` en la misma carpeta. Clave de firma: `C:\Users\Usuario\keystores\turnocontrol-release.jks`
-(configurada en `release-signing.properties`, fuera de Git). **Guarda una copia de la clave y de sus contraseñas en un
+`SHA256SUMS.txt` en la misma carpeta. La clave de firma se guarda fuera del repositorio y se configura en
+`release-signing.properties` (ignorado por Git). **Guarda una copia de la clave y de sus contraseñas en un
 lugar seguro: sin ella no se puede publicar ninguna actualización que se instale encima.**
 
 ## 8. Uso sin cuenta, copias y servidor
