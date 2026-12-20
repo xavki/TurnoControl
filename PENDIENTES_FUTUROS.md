@@ -49,7 +49,6 @@ Detalle y motivos: `docs/FINAL_AUDIT.md` §4.
 - «Atrás» del sistema en el editor de turnos sigue cerrando sin preguntar (el toque fuera del diálogo ya no lo cierra).
 - Release sin R8/ofuscación.
 - Un fallo de preferencias tras confirmar una restauración muestra «Tus datos no se han modificado» (el diario completa la restauración al reabrir).
-- Un JSON con anidamiento extremo provoca `StackOverflowError` al restaurar (cierre de la app, sin escribir nada).
 - Diálogos de confirmación y ausencia con `remember`: se cierran al girar la pantalla.
 - Marcar libre o añadir un turno sobre vacaciones o baja lo sustituye sin confirmar.
 - Mensaje genérico con entrada «día siguiente» y salida «mismo día».

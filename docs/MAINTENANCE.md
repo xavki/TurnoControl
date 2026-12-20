@@ -1,8 +1,8 @@
 # TurnoControl — mantenimiento
 
 Estado: **MAINTENANCE**. Proyecto cerrado y sin desarrollo de funciones. Solo se aceptan correcciones de errores que
-afecten a la estabilidad o a los datos del usuario. Última versión: **0.4.1** (local, sin publicar). Publicada en
-GitHub: **0.4.0**.
+afecten a la estabilidad o a los datos del usuario. Última versión: **0.4.1** (versión de mantenimiento final; su
+publicación en GitHub se hace con el procedimiento del §6).
 
 ## 1. Qué hay
 
@@ -78,14 +78,14 @@ Reinicio real con datos aislados: `scripts/verify-restart.ps1` (ver README, «Pr
 
 ## 6. Publicar (solo con autorización del propietario)
 
-Publicar la 0.4.1 en GitHub requiere, por este orden:
+Publicar una versión en GitHub (la 0.4.1, por ejemplo), tras probar el APK definitivo en un dispositivo físico y por
+este orden, para que el enlace del README nunca apunte a una release inexistente:
 
-1. `git push origin main --follow-tags` (envía el tag `v0.4.1`).
-2. Crear la release `v0.4.1` con el APK y el AAB de `TurnoControl-Entregables-0.4.1\` y el texto de
-   [RELEASE_NOTES_0.4.1.md](../RELEASE_NOTES_0.4.1.md).
-3. Solo entonces, cambiar el enlace de descarga del README de la 0.4.0 a la 0.4.1.
-
-Nada de esto se ha hecho.
+1. `git push origin v0.4.1`: sube el tag y los commits que contiene, sin mover todavía `main` en GitHub.
+2. `gh release create v0.4.1 --verify-tag --title "TurnoControl 0.4.1 — versión de mantenimiento final" --notes-file RELEASE_NOTES_0.4.1.md`
+   con el APK y el AAB de la carpeta de entregables, más `SHA256SUMS.txt`.
+3. `git push origin main` (solo avance rápido, **nunca** `--force`). Desde ese momento el README enlaza la nueva versión.
+4. Comprobar la descarga del APK desde la release y su SHA-256.
 
 ## 7. Datos del usuario
 

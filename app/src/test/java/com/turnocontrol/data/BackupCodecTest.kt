@@ -37,6 +37,22 @@ class BackupCodecTest {
         assertTrue("«${error.message}» should mention «$fragment»", error.message!!.contains(fragment, ignoreCase = true))
     }
 
+    // 0.4.1 regression: a file nested ~100 000 levels deep overflowed the recursive JSON parser (StackOverflowError,
+    // an Error the restore screen does not catch, so the app closed). It is now rejected as an invalid file first.
+    @Test fun deeplyNestedFileIsRejectedWithoutCrashing() {
+        val deep = "{\"a\":" + "[".repeat(100_000) + "]".repeat(100_000) + "}"
+        rejected(deep, "no es una copia de TurnoControl válida")
+        rejected("[".repeat(BackupCodec.MAX_DEPTH + 1) + "]".repeat(BackupCodec.MAX_DEPTH + 1), "no es una copia de TurnoControl válida")
+        // Brackets inside strings are text, not nesting: such a file reaches the normal field validation.
+        val bracketsInText = edited { it.getJSONArray("profiles").getJSONObject(0).put("alias", "[{".repeat(90)) }
+        assertEquals("[{".repeat(90), BackupCodec.decode(bracketsInText).snapshot.profiles.single().alias)
+        // Escaped quotes and backslashes do not end the string early (that would count its brackets as nesting).
+        val escaped = "\\\"" + "[".repeat(60) + "\\\\\"" + "{".repeat(60)
+        assertEquals(escaped, BackupCodec.decode(edited { it.getJSONArray("profiles").getJSONObject(0).put("alias", escaped) }).snapshot.profiles.single().alias)
+        // A real export is far below the limit.
+        assertEquals(snapshot.normalized(), BackupCodec.decode(text).snapshot.normalized())
+    }
+
     @Test fun roundTripPreservesEveryRecordIdAndSetting() {
         val decoded = BackupCodec.decode(text)
         assertEquals(snapshot.normalized(), decoded.snapshot)

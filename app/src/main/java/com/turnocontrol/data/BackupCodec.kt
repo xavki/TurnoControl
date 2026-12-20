@@ -34,6 +34,8 @@ object BackupCodec {
     const val FORMAT = "turnocontrol-backup"
     const val FORMAT_VERSION = 1
     const val MAX_BYTES = 10 * 1024 * 1024
+    /** A real backup nests 5 levels; deeper input is rejected before the recursive parser could overflow the stack. */
+    const val MAX_DEPTH = 32
     /** Room schemas whose backups (format 1) can be restored: 4 is TurnoControl 0.2.0, the first with backups. */
     val SUPPORTED_SCHEMAS: IntRange get() = 4..DataFormat.ROOM_SCHEMA_VERSION
     private val contractTypes = setOf("PARTIAL", "FULL")
@@ -64,6 +66,7 @@ object BackupCodec {
 
     /** Parses and fully validates; any problem rejects the whole file. Nothing is written here. */
     fun decode(text: String): BackupFile {
+        if (nestedDeeperThan(text, MAX_DEPTH)) throw BackupException("El archivo no es una copia de TurnoControl válida o está incompleto.")
         val root = try { JSONObject(text) } catch (e: JSONException) { throw BackupException("El archivo no es una copia de TurnoControl válida o está incompleto.") }
         if (root.optString("format") != FORMAT) throw BackupException("El archivo no es una copia de seguridad de TurnoControl.")
         val formatVersion = root.int("formatVersion")
@@ -141,6 +144,21 @@ object BackupCodec {
     }
 
     /** Sorted-key JSON so the hash does not depend on how a parser orders keys. */
+    /** Linear scan of {} and [] outside string literals (escapes included), so it cannot overflow like the parser. */
+    private fun nestedDeeperThan(text: String, limit: Int): Boolean {
+        var depth = 0
+        var inString = false
+        var escaped = false
+        for (c in text) {
+            if (inString) { if (escaped) escaped = false else if (c == '\\') escaped = true else if (c == '"') inString = false; continue }
+            when (c) {
+                '"' -> inString = true
+                '{', '[' -> if (++depth > limit) return true
+                '}', ']' -> depth--
+            }
+        }
+        return false
+    }
     internal fun canonical(value: Any?): String = when (value) {
         null, JSONObject.NULL -> "null"
         is JSONObject -> value.keys().asSequence().sorted().joinToString(",", "{", "}") { "${JSONObject.quote(it)}:${canonical(value.get(it))}" }
