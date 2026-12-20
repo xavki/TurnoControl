@@ -134,6 +134,7 @@ class AppNavigationTest {
         compose.onNode(hasSetTextAction() and hasText("Nombre visible")).performTextReplacement("Nombre guardado")
         compose.onNode(hasSetTextAction() and hasText("Horas pactadas")).performTextReplacement("40")
         compose.onNode(hasSetTextAction() and hasText("Vigente desde (AAAA-MM-DD)")).performTextReplacement("2026-01-01")
+        compose.onNode(hasSetTextAction() and hasText("Tarifa base EUR/h (opcional)")).performScrollTo().performTextReplacement("7,17")
         compose.onNodeWithText("Guardar configuración").performScrollTo().performClick()
         waitFor("Configuración guardada en este dispositivo.")
         compose.onNode(hasSetTextAction() and hasText("Nombre visible")).performTextReplacement("Nombre sin guardar")
@@ -142,6 +143,8 @@ class AppNavigationTest {
         compose.waitUntil(5000) { models.config.state.value.let { !it.loading && it.draft.name == "Nombre guardado" } }
         compose.onAllNodesWithText("Nombre sin guardar").assertCountEquals(0)
         compose.onAllNodesWithText("Nombre guardado").assertCountEquals(1)
+        // What was saved stays as typed, decimal comma included (NavigationTest checks the same across recreation).
+        assertEquals("7,17", models.config.state.value.draft.hourlyRate)
     }
 
     @Test fun settingsNeverReappearsAfterSwitchingTabs() {
