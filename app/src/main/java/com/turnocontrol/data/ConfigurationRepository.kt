@@ -3,6 +3,8 @@ package com.turnocontrol.data
 import android.content.Context
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.preferencesDataStore
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
@@ -15,7 +17,9 @@ import javax.inject.Singleton
 import java.math.BigDecimal
 import kotlinx.coroutines.flow.map
 
-private val Context.preferences by preferencesDataStore("preferences")
+/** A corrupt file would fail every read for good (theme, backup export and restore): start again from defaults (dark_theme only). */
+internal val preferencesCorruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() }
+private val Context.preferences by preferencesDataStore("preferences", corruptionHandler = preferencesCorruptionHandler)
 class ConfigurationRepository internal constructor(private val db: TurnoDatabase, private val preferences: DataStore<Preferences>, private val gate: OperationGate = OperationGate()) {
     constructor(db: TurnoDatabase, context: Context, gate: OperationGate) : this(db, context.preferences, gate)
     /** For callers outside Hilt (instrumented tests): its own gate, as before account storage existed. */

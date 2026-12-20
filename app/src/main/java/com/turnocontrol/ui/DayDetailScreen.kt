@@ -206,7 +206,8 @@ private fun ShiftEditorDialog(model: CalendarViewModel, editor: ShiftEditor, sta
     AlertDialog(
         onDismissRequest = model::cancelShift,
         modifier = Modifier.padding(horizontal = 16.dp).widthIn(max = 560.dp).fillMaxWidth(),
-        properties = DialogProperties(usePlatformDefaultWidth = false),
+        // A stray tap outside must not throw away the chosen times; «Cancelar registro» and system Back still close it.
+        properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false),
         title = {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(if (editor.editingIndex == null) "Añadir registro" else "Editar intervalo", style = MaterialTheme.typography.titleLarge)

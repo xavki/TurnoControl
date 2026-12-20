@@ -40,12 +40,15 @@ fun ConfigurationDraft.validate(storedName: String? = null, storedAlias: String?
     if (minutes == null || minutes <= 0) return "Introduce horas positivas con precisión de minutos."
     for (value in listOf(hourlyRate) + extraRates.values) {
       if (value.isNotBlank()) {
-        val rate = runCatching { decimal(value) }.getOrNull()
-        if (rate == null || rate.signum() < 0 || rate.scale() > 4) return "Tarifa no válida (máximo 4 decimales)."
+        // Plain decimals only: "1e999999999" used to pass and crash the save (toPlainString ran out of memory).
+        val rate = runCatching { decimal(value) }.getOrNull()?.takeUnless { 'e' in value || 'E' in value }
+        if (rate == null || rate.signum() < 0 || rate.scale() > 4 || rate > MAX_RATE) return "Tarifa no válida (de 0 a 100000 EUR/h, máximo 4 decimales)."
       }
     }
     return null
 }
+/** Upper bound of any rate in EUR/h; far above any real wage, low enough to keep the estimate meaningful. */
+val MAX_RATE = BigDecimal(100000)
 fun decimal(value: String): BigDecimal = value.trim().replace(',', '.').toBigDecimal()
 
 val rateLabels = linkedMapOf(

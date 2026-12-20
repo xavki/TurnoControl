@@ -54,6 +54,8 @@ class ConfigurationViewModel @Inject constructor(private val repository: Configu
                 storedName = profile?.displayName, storedAlias = profile?.alias)
         } catch (e: Exception) { if (e is CancellationException) throw e; mutable.update { it.copy(loading = false, message = "No se pudo leer la configuración local.") } }
     } }
+    /** Opening Ajustes again starts from what is stored: an edit left without saving must not look saved. */
+    fun discardUnsavedDraft() { if (!state.value.saving) reload() }
     fun update(draft: ConfigurationDraft) { mutable.update { it.copy(draft = draft, message = null) } }
     /** Every failure keeps the draft, so the user's edits are never lost and can be saved again. */
     fun save() {
