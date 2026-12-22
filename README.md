@@ -2,20 +2,20 @@
 
 Aplicación Android nativa para organizar turnos programados en un calendario. Permite introducirlos manualmente o preparar propuestas desde una fotografía mediante OCR local, revisarlas y confirmar su guardado.
 
-**Versión 0.4.1 — versión de mantenimiento final (2026-12-21).** TurnoControl funciona por completo **sin cuenta, sin Internet y sin servidor**: el APK no pide el permiso de Internet y todos los datos se guardan solo en el dispositivo. No registra horas realmente trabajadas ni calcula nóminas reales: la única cifra económica es una estimación bruta con las tarifas configuradas. Requiere Android 8.0 (API 26) o superior. El proyecto está cerrado y en mantenimiento: no se añaden funciones.
+**Versión 1.0.0 — primera versión estable (2026-12-22).** TurnoControl funciona por completo **sin cuenta, sin Internet y sin servidor**: el APK no pide el permiso de Internet y todos los datos se guardan solo en el dispositivo. No registra horas realmente trabajadas ni calcula nóminas reales: la única cifra económica es una estimación bruta con las tarifas configuradas. Requiere Android 8.0 (API 26) o superior. El proyecto está cerrado y en mantenimiento: no se añaden funciones.
 
 ## Descarga
 
-**[Descargar TurnoControl 0.4.1 (APK firmado)](https://github.com/xavki/TurnoControl/releases/download/v0.4.1/TurnoControl-0.4.1-release-signed.apk)** · [Página de la versión](https://github.com/xavki/TurnoControl/releases/tag/v0.4.1) · [Notas de la versión](RELEASE_NOTES_0.4.1.md)
+**[Descargar TurnoControl 1.0.0 (APK firmado)](https://github.com/xavki/TurnoControl/releases/download/v1.0.0/TurnoControl-1.0.0-release-signed.apk)** · [Página de la versión](https://github.com/xavki/TurnoControl/releases/tag/v1.0.0) · [Notas de la versión](RELEASE_NOTES_1.0.0.md)
 
-SHA-256: `95151bf5afd2cb1454eb83b960910ba70407b7404e6b6e012d7127a799e99c79`. Si ya tienes la 0.4.0 o la 0.3.0, instálalo encima sin desinstalar: conserva los datos (misma clave de firma). Versión anterior: [0.4.0](https://github.com/xavki/TurnoControl/releases/tag/v0.4.0).
+SHA-256: `11507677563a8abac02b34289500befe032fe7be1a2c9510e28c8b021c3d1453`. Si ya tienes la 0.4.1, la 0.4.0 o la 0.3.0, instálalo encima sin desinstalar: conserva los datos (misma clave de firma). Es el mismo código que la 0.4.1 con el número de versión 1.0.0. Versión anterior: [0.4.1](https://github.com/xavki/TurnoControl/releases/tag/v0.4.1).
 
 - Auditoría final, mantenimiento y resultados reales de las pruebas: [docs/FINAL_AUDIT.md](docs/FINAL_AUDIT.md) · [docs/MAINTENANCE.md](docs/MAINTENANCE.md) · [docs/QA_FINAL_REPORT.md](docs/QA_FINAL_REPORT.md).
 - Cierre del proyecto, resultados de las pruebas, instalación, recuperación de datos y apagado del servidor: [docs/CIERRE_PROYECTO_0.4.0.md](docs/CIERRE_PROYECTO_0.4.0.md).
 - Cambios por versión: [CHANGELOG.md](CHANGELOG.md).
 - La sincronización con cuenta está implementada y probada, pero **inactiva** en el APK publicado (no hay servidor de producción). Diseño: [docs/ARQUITECTURA_0.4.0.md](docs/ARQUITECTURA_0.4.0.md); backend autoalojado: [backend/README.md](backend/README.md).
 
-> Los datos de 0.2.0 y posteriores (vacaciones y baja médica) no son legibles por 0.1.0. La 0.4.0 y la 0.4.1 se instalan encima de la 0.3.0 conservando los datos (misma clave de firma).
+> Los datos de 0.2.0 y posteriores (vacaciones y baja médica) no son legibles por 0.1.0. La 0.4.0, la 0.4.1 y la 1.0.0 se instalan encima de la 0.3.0 conservando los datos (misma clave de firma).
 
 ## Funcionalidades
 

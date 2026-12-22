@@ -2,6 +2,19 @@
 
 Todas las versiones de TurnoControl. Fechas en formato AAAA-MM-DD.
 
+## [1.0.0] — 2026-12-22 — primera versión estable
+
+Primera versión estable oficial. **Mismo código que la 0.4.1:** solo cambian `versionName` (1.0.0) y `versionCode` (6).
+Sin funciones nuevas ni cambios de lógica, de base de datos (Room 5) o de formato de copia. Sigue sin permiso de
+Internet y con la sincronización inactiva. Mismo identificador (`com.turnocontrol`) y misma clave de firma
+(`cbc0537b…a10de7`): se instala encima de la 0.4.1, la 0.4.0 y la 0.3.0. El proyecto sigue en mantenimiento.
+APK: SHA-256 `11507677…1c3d1453` ([notas](RELEASE_NOTES_1.0.0.md)).
+
+### Pruebas
+- Unitarias 444 / 401 / 444 (debug / release / verification), 0 fallos. Lint: 0 errores.
+- Actualización 0.4.1 → 1.0.0 en un Samsung Galaxy A53 con Android 16: datos y ajustes idénticos antes y después, sin
+  cierres ni ANR. Detalle y pruebas no repetidas: [docs/QA_FINAL_REPORT.md](docs/QA_FINAL_REPORT.md) §5.
+
 ## [0.4.1] — 2026-12-21 — versión de mantenimiento final
 
 Versión de mantenimiento surgida de la auditoría final ([docs/FINAL_AUDIT.md](docs/FINAL_AUDIT.md)). Sin funciones

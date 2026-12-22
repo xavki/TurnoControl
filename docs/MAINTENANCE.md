@@ -1,9 +1,10 @@
 # TurnoControl — mantenimiento
 
 Estado: **MAINTENANCE**. Desarrollo activo cerrado: no se añaden funciones. El repositorio no se archiva, para poder
-publicar correcciones de errores que afecten a la estabilidad o a los datos del usuario. Última versión: **0.4.1**
-(versión de mantenimiento final, publicada en GitHub el 2026-12-22 con el procedimiento del §6:
-[release v0.4.1](https://github.com/xavki/TurnoControl/releases/tag/v0.4.1)).
+publicar correcciones de errores que afecten a la estabilidad o a los datos del usuario. Última versión: **1.0.0**
+(primera versión estable oficial, 2026-12-22, `versionCode` 6:
+[release v1.0.0](https://github.com/xavki/TurnoControl/releases/tag/v1.0.0)). Es el mismo código que la 0.4.1; el paso
+a 1.0.0 no reabre el desarrollo. Las releases anteriores se conservan.
 
 ## 1. Qué hay
 
@@ -39,13 +40,15 @@ Requisitos: Android SDK (platform 35, build-tools 35.0.0) y `local.properties` c
 ```bash
 ./gradlew --no-daemon testDebugUnitTest testReleaseUnitTest testVerificationUnitTest   # JVM + Robolectric
 ./gradlew --no-daemon lintDebug                                                         # mejor en una ejecución aparte
-./gradlew --no-daemon assembleDebug assembleRelease bundleRelease
+./gradlew --no-daemon --max-workers=1 assembleRelease                                   # APK
+./gradlew --no-daemon --max-workers=1 bundleRelease                                     # AAB, cuando termine el APK
 ```
 
 - Release se firma solo si existe `release-signing.properties` en la raíz (ignorado por Git) con `storeFile`,
   `storePassword`, `keyAlias` y `keyPassword`. Sin ese archivo, el APK de release sale sin firmar.
 - Salidas: `app/build/outputs/apk/release/app-release.apk` y `app/build/outputs/bundle/release/app-release.aab`.
-- No ejecutes a la vez varias compilaciones pesadas ni varios emuladores.
+- No ejecutes a la vez varias compilaciones pesadas ni varios emuladores: el APK y el AAB, siempre en secuencia. Un
+  intento en lote de la 0.4.1 se interrumpió por falta de memoria.
 
 ## 4. Clave de firma (crítico)
 
@@ -59,7 +62,8 @@ Requisitos: Android SDK (platform 35, build-tools 35.0.0) y `local.properties` c
 ## 5. Validar una versión de mantenimiento
 
 1. Rama nueva desde `main`. Prueba de regresión que falle primero y corrección mínima después.
-2. Pruebas unitarias de las tres variantes y `lintDebug` (§3). Resultado esperado en 0.4.1: 443 / 400 / 443, 0 fallos.
+2. Pruebas unitarias de las tres variantes y `lintDebug` (§3). Resultado esperado en 1.0.0: 444 / 401 / 444, 0 fallos
+   (9 omitidas en cada una), y lint con 0 errores y 50 avisos.
 3. Emulador: `emulator -avd tc_audit_api35`. Si no existe, se crea con
    `avdmanager create avd -n tc_audit_api35 -k "system-images;android-35;google_apis;x86_64" -d pixel_6`.
    Después, `adb shell settings put global hide_error_dialogs 1` y
@@ -70,8 +74,8 @@ Requisitos: Android SDK (platform 35, build-tools 35.0.0) y `local.properties` c
    `adb reboot` y en modo avión.
 5. Comprueba el APK: `apksigner verify --print-certs` (certificado del §4), `aapt2 dump badging` (versión y un solo
    permiso), y `sha256sum` hacia `TurnoControl-Entregables-<versión>\SHA256SUMS.txt`.
-6. Sube `versionCode` y `versionName`. **No cambies** la versión de Room ni `DataFormat` sin una migración y sus
-   pruebas.
+6. Sube `versionCode` (el próximo es el 7) y `versionName` (corrección: 1.0.1). **No cambies** la
+   versión de Room ni `DataFormat` sin una migración y sus pruebas.
 7. Actualiza CHANGELOG, las notas de versión y [QA_FINAL_REPORT.md](QA_FINAL_REPORT.md) **solo con resultados
    realmente ejecutados**.
 
@@ -79,11 +83,12 @@ Reinicio real con datos aislados: `scripts/verify-restart.ps1` (ver README, «Pr
 
 ## 6. Publicar (solo con autorización del propietario)
 
-Publicar una versión en GitHub (la 0.4.1, por ejemplo), tras probar el APK definitivo en un dispositivo físico y por
+Publicar una versión en GitHub (la 1.0.0, por ejemplo), tras probar el APK definitivo en un dispositivo físico y por
 este orden, para que el enlace del README nunca apunte a una release inexistente:
 
-1. `git push origin v0.4.1`: sube el tag y los commits que contiene, sin mover todavía `main` en GitHub.
-2. `gh release create v0.4.1 --verify-tag --title "TurnoControl 0.4.1 — versión de mantenimiento final" --notes-file RELEASE_NOTES_0.4.1.md`
+1. `git push origin v1.0.0`: sube el tag y los commits que contiene, sin mover todavía `main` en GitHub. Nombra siempre
+   la referencia: **nunca** `--tags`, `--all` ni `--mirror`, que subirían ramas y tags locales de recuperación.
+2. `gh release create v1.0.0 --verify-tag --latest --title "TurnoControl 1.0.0 — primera versión estable" --notes-file RELEASE_NOTES_1.0.0.md`
    con el APK y el AAB de la carpeta de entregables, más `SHA256SUMS.txt`.
 3. `git push origin main` (solo avance rápido, **nunca** `--force`). Desde ese momento el README enlaza la nueva versión.
 4. Comprobar la descarga del APK desde la release y su SHA-256.
@@ -98,8 +103,9 @@ este orden, para que el enlace del README nunca apunte a una release inexistente
 ## 8. Riesgos pendientes
 
 - Release sin ofuscar (LOW) y componentes inertes de `datatransport` de ML Kit (LOW).
-- Pruebas en un dispositivo físico limitadas: el APK definitivo 0.4.1 se validó en un Samsung A53 con Android 16
-  ([QA_FINAL_REPORT.md](QA_FINAL_REPORT.md) §2.1), pero no se probaron en él la restauración con la 0.4.1, el reinicio
-  del teléfono, la vista semanal, el OCR ni TalkBack (§3 de ese informe). No hay pruebas en otros dispositivos.
+- Pruebas en un dispositivo físico limitadas: la 0.4.1 se validó en un Samsung A53 con Android 16
+  ([QA_FINAL_REPORT.md](QA_FINAL_REPORT.md) §2.1) y la 1.0.0, con el mismo código, solo en la actualización desde la
+  0.4.1 (§5). No se han probado en él la restauración con estas versiones, el reinicio del teléfono, la vista semanal,
+  el OCR ni TalkBack (§3). No hay pruebas en otros dispositivos.
 - Dependencias congeladas: hay avisos de versiones nuevas que se aceptan para no introducir riesgo.
 - Lista completa: [FINAL_AUDIT.md](FINAL_AUDIT.md) §4 y [PENDIENTES_FUTUROS.md](../PENDIENTES_FUTUROS.md).

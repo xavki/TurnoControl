@@ -1,4 +1,6 @@
-# TurnoControl 0.4.1 — informe QA final
+# TurnoControl 0.4.1 y 1.0.0 — informe QA final
+
+> Los apartados 1 a 4 corresponden a la **0.4.1**. La **1.0.0**, con el mismo código, está en el §5.
 
 Fechas: 2026-12-20 (auditoría), 2026-12-21 (corrección de anidamiento y entregables definitivos) y 2026-12-22
 (validación del APK definitivo en un dispositivo físico, §2.1). Los entregables
@@ -83,3 +85,37 @@ Carpeta local de entregables `TurnoControl-Entregables-0.4.1` (fuera del reposit
 
 `SHA256SUMS.txt` está en la misma carpeta (comprobado con `sha256sum -c`). Compilados desde `34d75ba`. Sustituyen a
 los entregables del 20/12 (`5cb8730b…` / `48afdaf7…`), anteriores a la corrección de anidamiento.
+
+## 5. Versión 1.0.0 (2026-12-22)
+
+Compilada desde `dfb9645` con el árbol limpio. Respecto al tag `v0.4.1`, solo cambian `versionCode` (5 → 6) y
+`versionName` (0.4.1 → 1.0.0) en `app/build.gradle.kts`; los commits posteriores solo cambian documentación. Mismo
+entorno de compilación que en el §1, sin emulador.
+
+| Prueba | Resultado | Comando o método |
+|---|---|---|
+| Unitarias, debug / release / verification | **444 / 401 / 444, 0 fallos**, 9 omitidas en cada una (integración con el backend) | las tres tareas `test*UnitTest` con `--rerun-tasks` |
+| Android Lint | **0 errores**, los mismos 50 avisos que en la 0.4.1 | `lintDebug` |
+| APK y AAB firmados | Correcta, en secuencia y con un solo worker | `assembleRelease`, después `bundleRelease` |
+| Firma | APK v2 verificado y AAB `jar verified`, certificado `cbc0537b…a10de7` (el mismo) | `apksigner`, `jarsigner`, `keytool` |
+| Metadatos del APK | `com.turnocontrol`, `versionCode` 6, `versionName` 1.0.0, target 35, un solo permiso (interno) | `aapt2 dump badging` |
+| Contenido | ZIP íntegros (579 y 588 entradas, las mismas que en la 0.4.1); sin secretos, rutas personales ni correos | comparación de CRC y escaneo del ZIP |
+| Copia previa en el Samsung A53 (Android 16) | **Superada**. Exportada con la 0.4.1 publicada: 15 días y 13 intervalos | Ajustes › Copia de seguridad |
+| Actualización 0.4.1 → 1.0.0 en el A53 | **Superada**. El APK instalado tiene el SHA-256 del entregable. `firstInstallTime` y el directorio de datos no cambian | `adb install -r` |
+| Conservación de datos y ajustes | **Superada**. La copia exportada con la 1.0.0 tiene el mismo bloque `data` y la misma suma de integridad que la previa. Calendario, resumen de diciembre, perfil y contrato coinciden | exportación y UI Automator |
+| Arranque y persistencia | **Superada**. Arranque en frío en 0,3–0,6 s; los turnos siguen tras `am force-stop` | `am start -W` |
+| Registros | **Superada**. Búfer `crash` vacío, sin `FATAL EXCEPTION` ni ANR | `logcat` |
+
+El código compilado no es idéntico byte a byte al de la 0.4.1. Además de las constantes de versión, cambian
+instrucciones que genera el compilador de Compose para decidir qué se vuelve a dibujar (lecturas de `$stable`). El
+código fuente es el mismo; la causa probable es que la 1.0.0 se compiló entera y la 0.4.1 de forma incremental.
+
+**No repetido con la 1.0.0:** pruebas instrumentadas, actualización desde la 0.3.0 y la 0.4.0, alta, edición y borrado de
+turnos en el dispositivo y uso sin conexión (hechos con la 0.4.1, §2). Siguen además sin probar los puntos del §3.
+
+| Archivo | Tamaño | SHA-256 |
+|---|---|---|
+| `TurnoControl-1.0.0-release-signed.apk` | 53 090 245 bytes | `11507677563a8abac02b34289500befe032fe7be1a2c9510e28c8b021c3d1453` |
+| `TurnoControl-1.0.0-release-signed.aab` | 28 277 297 bytes | `040f4aaf7976dffb49432dba5389f4181726f87ee7b90c9b2d7b0eba78ff9b75` |
+
+Release: [`v1.0.0`](https://github.com/xavki/TurnoControl/releases/tag/v1.0.0), con `SHA256SUMS.txt`.

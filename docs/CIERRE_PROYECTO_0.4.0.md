@@ -4,6 +4,9 @@ Fecha: 2026-12-09. Autor: Xavi Martinez.
 
 > **Actualización 2026-12-21:** la auditoría final dio lugar a la versión de mantenimiento final **0.4.1** (5 correcciones,
 > sin funciones nuevas). Véanse [FINAL_AUDIT.md](FINAL_AUDIT.md), [QA_FINAL_REPORT.md](QA_FINAL_REPORT.md) y [MAINTENANCE.md](MAINTENANCE.md).
+>
+> **Actualización 2026-12-22:** ese mismo código se publica como **1.0.0**, primera versión estable oficial. El proyecto
+> sigue en mantenimiento.
 
 ## 1. Estado definitivo
 
