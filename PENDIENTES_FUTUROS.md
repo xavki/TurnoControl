@@ -5,7 +5,9 @@ Ninguno de estos puntos se ha clasificado como P0 ni P1. Origen: lectura de cód
 ## Antes de nuevas versiones
 1. Mantener la custodia de la clave de firma de release, con copias cifradas verificadas: sin ella no se pueden publicar actualizaciones con la misma firma. Esa firma no actualiza instalaciones 0.0.1 firmadas con la clave de depuración.
 2. Probar en un dispositivo la migración de datos 0.0.1 → 0.1.0, con una copia propia previa de los datos.
-3. Probar el APK Release firmado en un dispositivo físico y en otras versiones de Android.
+3. Probar el APK Release firmado en otros dispositivos físicos y en otras versiones de Android. El APK 0.4.1 ya se
+   probó en un Samsung A53 con Android 16, salvo restauración, reinicio, vista semanal, OCR y TalkBack
+   ([docs/QA_FINAL_REPORT.md](docs/QA_FINAL_REPORT.md) §3).
 
 ## Accesibilidad (P2)
 - Selector de fila en fotografía: la casilla «Delimitar banda manual» y el control de ampliación no tienen nombre accesible; la superficie de selección no tiene acción de clic y la banda manual solo se define arrastrando. Propuesta: etiquetas asociadas a los controles y dos controles accesibles de inicio y fin de banda.

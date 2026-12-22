@@ -26,6 +26,9 @@ la 0.3.0 conservando los datos. APK: SHA-256 `95151bf5…99e99c79` ([notas](RELE
 - 5 pruebas de regresión nuevas: unitarias 444 / 401 / 444 (debug / release / verification), instrumentadas 48/48 en
   emulador API 35 (antes de la corrección de anidamiento, que solo afecta a la lectura de copias y cubren las unitarias),
   actualización 0.4.0 → 0.4.1 con datos en modo avión. Detalle: [docs/QA_FINAL_REPORT.md](docs/QA_FINAL_REPORT.md).
+- Validación del APK definitivo en un Samsung Galaxy A53 con Android 16 (2026-12-22): actualización desde 0.3.0
+  con los datos intactos, alta, edición y borrado de turnos, ajustes, exportación, uso sin conexión, persistencia y
+  registros sin cierres. Limitaciones conocidas en [docs/QA_FINAL_REPORT.md](docs/QA_FINAL_REPORT.md) §3.
 
 ## [0.4.0] — 2026-12-09 — versión definitiva
 

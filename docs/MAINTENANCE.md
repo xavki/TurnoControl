@@ -1,8 +1,9 @@
 # TurnoControl — mantenimiento
 
-Estado: **MAINTENANCE**. Proyecto cerrado y sin desarrollo de funciones. Solo se aceptan correcciones de errores que
-afecten a la estabilidad o a los datos del usuario. Última versión: **0.4.1** (versión de mantenimiento final; su
-publicación en GitHub se hace con el procedimiento del §6).
+Estado: **MAINTENANCE**. Desarrollo activo cerrado: no se añaden funciones. El repositorio no se archiva, para poder
+publicar correcciones de errores que afecten a la estabilidad o a los datos del usuario. Última versión: **0.4.1**
+(versión de mantenimiento final, publicada en GitHub el 2026-12-22 con el procedimiento del §6:
+[release v0.4.1](https://github.com/xavki/TurnoControl/releases/tag/v0.4.1)).
 
 ## 1. Qué hay
 
@@ -97,6 +98,8 @@ este orden, para que el enlace del README nunca apunte a una release inexistente
 ## 8. Riesgos pendientes
 
 - Release sin ofuscar (LOW) y componentes inertes de `datatransport` de ML Kit (LOW).
-- Sin prueba reciente en un dispositivo físico: la 0.4.1 solo se ha probado en emulador.
+- Pruebas en un dispositivo físico limitadas: el APK definitivo 0.4.1 se validó en un Samsung A53 con Android 16
+  ([QA_FINAL_REPORT.md](QA_FINAL_REPORT.md) §2.1), pero no se probaron en él la restauración con la 0.4.1, el reinicio
+  del teléfono, la vista semanal, el OCR ni TalkBack (§3 de ese informe). No hay pruebas en otros dispositivos.
 - Dependencias congeladas: hay avisos de versiones nuevas que se aceptan para no introducir riesgo.
 - Lista completa: [FINAL_AUDIT.md](FINAL_AUDIT.md) §4 y [PENDIENTES_FUTUROS.md](../PENDIENTES_FUTUROS.md).

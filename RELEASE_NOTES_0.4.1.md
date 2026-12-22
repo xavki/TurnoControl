@@ -33,6 +33,15 @@ funcionando por completo sin cuenta, sin Internet y sin servidor.
 ### Verificación
 - Certificado de firma (SHA-256): `cbc0537bd1bfbcf2fce13d13e742141246455d8770522a4cb32d059996a10de7` (el mismo que la 0.3.0 y la 0.4.0).
 - `versionCode` 5 · `versionName` 0.4.1 · único permiso: `com.turnocontrol.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` (interno de Android).
+- Probada en un **Samsung Galaxy A53 con Android 16** (22/12/2026): instalación encima de una 0.3.0 con datos,
+  conservación de turnos y ajustes, alta, edición y borrado de turnos, ajustes, exportación de copias, uso sin conexión,
+  persistencia tras cerrar la app y registros sin cierres ni ANR.
+
+### Limitaciones conocidas
+- En el dispositivo físico no se probaron: la restauración de una copia con la 0.4.1, el reinicio del teléfono, la
+  vista semanal, la importación por OCR ni TalkBack. El reinicio y la restauración se cubrieron en el emulador y en
+  las pruebas automáticas.
+- Solo se probó en un dispositivo físico (Android 16) y en un emulador (Android 15).
 
 Auditoría y pruebas: [docs/FINAL_AUDIT.md](docs/FINAL_AUDIT.md) · [docs/QA_FINAL_REPORT.md](docs/QA_FINAL_REPORT.md) · Cambios: [CHANGELOG.md](CHANGELOG.md).
 
@@ -50,3 +59,9 @@ discarded the chosen times; restoring an extremely nested file crashed the app.
 
 Install on top of 0.4.0 or 0.3.0 without uninstalling: data is kept (same signing key, `versionCode` 5).
 Signing certificate SHA-256: `cbc0537bd1bfbcf2fce13d13e742141246455d8770522a4cb32d059996a10de7`. The app interface is in Spanish.
+
+Tested on a **Samsung Galaxy A53 with Android 16** (2026-12-22): upgrade over 0.3.0 with data, shifts and settings
+kept, shift create/edit/delete, settings, backup export, offline use, persistence after closing the app, and no
+crashes or ANRs in the logs. Known limitations: backup restore with 0.4.1, a phone reboot, the week view, OCR import
+and TalkBack were not tested on the physical device; only one physical device (Android 16) and one emulator
+(Android 15) were used.
